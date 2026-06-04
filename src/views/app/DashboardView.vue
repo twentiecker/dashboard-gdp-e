@@ -993,7 +993,8 @@ const isAllowedByComponentRule = (item, ruleMode) => {
   const mode = String(ruleMode ?? "admin").toLowerCase();
 
   // if (mode === "admin") return true;
-  if (["admin", "direktur", "konsolidator"].includes(mode)) return true;
+  if (["admin", "direktur", "konsolidator", "magang"].includes(mode))
+    return true;
 
   const source = String(item?.mappedSource ?? "").toLowerCase();
 

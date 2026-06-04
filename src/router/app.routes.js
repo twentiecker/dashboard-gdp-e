@@ -19,7 +19,6 @@ const appRoutes = [
             "pmtb",
             "pi",
             "xm",
-            "lapres",
             "dnpeng",
           ],
         },
@@ -39,9 +38,9 @@ const appRoutes = [
             "pmtb",
             "pi",
             "xm",
-            "lapres",
             "dnpeng",
           ],
+          validateCategory: true,
         },
       },
       {
@@ -77,11 +76,12 @@ const appRoutes = [
             "pmtb",
             "pi",
             "xm",
+            "magang",
           ],
         },
       },
       {
-        path: "kompilasi/:pdb",
+        path: "kompilasi/:category",
         name: "Kompilasi",
         component: () => import("@/views/app/KompilasiView.vue"),
         meta: {
@@ -97,6 +97,7 @@ const appRoutes = [
             "xm",
             "lapres",
           ],
+          validateCategory: true,
         },
       },
       {
@@ -137,12 +138,22 @@ const appRoutes = [
             "lapres",
             "dnpeng",
           ],
+          restrictCategoryByRole: true,
+          validateCategory: true,
         },
       },
       {
         path: "upload-file",
         name: "UploadFile",
         component: () => import("@/views/app/UploadFileView.vue"),
+        meta: {
+          roles: ["admin"],
+        },
+      },
+      {
+        path: "manage-file",
+        name: "ManageFile",
+        component: () => import("@/views/app/ManageFileView.vue"),
         meta: {
           roles: ["admin"],
         },
@@ -164,6 +175,14 @@ const appRoutes = [
         },
       },
       {
+        path: "manage-user",
+        name: "ManageUser",
+        component: () => import("@/views/app/ManageUserView.vue"),
+        meta: {
+          roles: ["admin"],
+        },
+      },
+      {
         path: "monitoring",
         name: "Monitoring",
         component: () => import("@/views/app/MonitoringView.vue"),
@@ -178,7 +197,6 @@ const appRoutes = [
             "pmtb",
             "pi",
             "xm",
-            "lapres",
             "dnpeng",
           ],
         },

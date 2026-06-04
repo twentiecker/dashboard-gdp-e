@@ -8,6 +8,11 @@ const errorRoutes = [
         name: "Unauthorized",
         component: () => import("@/views/errors/UnauthorizedView.vue"),
       },
+      {
+        path: "/:pathMatch(.*)*",
+        name: "NotFound",
+        component: () => import("@/views/errors/NotFoundView.vue"),
+      },
     ],
   },
 ];

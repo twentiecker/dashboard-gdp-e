@@ -9,6 +9,7 @@ import Disclaimer from "@/components/Disclaimer.vue";
 
 const route = useRoute();
 const data = ref([]);
+const first = ref(0);
 
 const content = ref({ title: "", desc: "" });
 
@@ -29,6 +30,9 @@ const loadFiles = async () => {
   try {
     const res = await getFiles(route.params.category);
     data.value = res.data;
+
+    // 🔥 reset ke halaman 1
+    first.value = 0;
   } catch (err) {
     console.error(err);
   }
@@ -45,21 +49,48 @@ watch(
       title: "Tidak ditemukan",
       desc: "",
     };
+    selectedOrg.value = { name: "All", code: "" };
     loadFiles();
   },
   { immediate: true },
 );
 
-const downloadFile = (file) => {
+const downloadFile = (id) => {
   const link = document.createElement("a");
-  link.href = downloadFileUrl(file.path);
-  link.download = file.original_name;
+  link.href = downloadFileUrl(id);
+  // link.download = file.original_name;
   link.click();
 };
 
-const viewFile = (file) => {
-  window.open(viewFileUrl(file.path), "_blank");
+// const viewFile = (id) => {
+//   window.open(viewFileUrl(id), "_blank");
+// };
+
+const viewFile = (filename) => {
+  window.open(viewFileUrl(filename), "_blank");
 };
+
+// const viewFile = (id, fileName) => {
+//   const pdfUrl = viewFileUrl(id);
+//   const newTab = window.open("", "_blank");
+
+//   newTab.document.write(`
+//         <!DOCTYPE html>
+//         <html>
+//         <head>
+//             <title>${fileName}</title>
+//             <style>
+//                 body { margin: 0; padding: 0; overflow: hidden; }
+//                 embed { width: 100%; height: 100vh; border: none; }
+//             </style>
+//         </head>
+//         <body>
+//             <embed src="${pdfUrl}" type="application/pdf">
+//         </body>
+//         </html>
+//     `);
+//   newTab.document.close();
+// };
 </script>
 
 <template>
@@ -92,18 +123,27 @@ const viewFile = (file) => {
         :value="filteredData"
         paginator
         :rows="10"
+        :first="first"
+        @page="(e) => (first = e.first)"
         responsiveLayout="stack"
         breakpoint="768px"
       >
         <Column header="FILE NAME">
           <template #body="slotProps">
             <div class="flex items-center gap-3">
-              <img
+              <!-- <img
                 :src="`/icons/${getFileType(slotProps.data.ext_name)}.png`"
                 :alt="getFileType(slotProps.data.ext_name)"
                 class="w-8"
               />
-              <p>{{ slotProps.data.file_name }}</p>
+              <p>{{ slotProps.data.file_name }}</p> -->
+
+              <img
+                :src="`/icons/${getFileType(slotProps.data.filename)}.png`"
+                :alt="getFileType(slotProps.data.filename)"
+                class="w-8"
+              />
+              <p>{{ slotProps.data.filename.split("_")[0] }}</p>
             </div>
           </template>
         </Column>
@@ -119,12 +159,12 @@ const viewFile = (file) => {
             <div class="flex justify-center gap-3">
               <i
                 class="pi pi-download cursor-pointer"
-                @click="downloadFile(slotProps.data)"
+                @click="downloadFile(slotProps.data.id)"
               ></i
               ><i
-                v-if="slotProps.data.ext_name === '.pdf'"
+                v-if="getFileType(slotProps.data.filename) === 'pdf'"
                 class="pi pi-eye cursor-pointer"
-                @click="viewFile(slotProps.data)"
+                @click="viewFile(slotProps.data.filename)"
               ></i>
             </div>
           </template>

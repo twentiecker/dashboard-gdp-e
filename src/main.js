@@ -9,6 +9,7 @@ import "primeicons/primeicons.css";
 import App from "./App.vue";
 import { Chart as ChartJS } from "chart.js";
 import ChartDataLabels from "chartjs-plugin-datalabels";
+import ConfirmationService from "primevue/confirmationservice";
 
 ChartJS.register(ChartDataLabels);
 
@@ -19,6 +20,7 @@ app.use(PrimeVue, {
   },
 });
 app.use(createPinia());
+app.use(ConfirmationService);
 app.use(ToastService);
 app.use(router);
 

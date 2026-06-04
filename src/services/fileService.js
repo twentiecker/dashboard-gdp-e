@@ -4,32 +4,20 @@ export const getRecentFiles = (limit = 6) => {
   return api.get(`/api/v1/files/data/recent?limit=${limit}`);
 };
 
-export const downloadRecentFileUrl = (path) => {
-  return (
-    import.meta.env.VITE_API_BASE_URL +
-    "/api/v1/files/download" +
-    path.replace("public/files", "")
-  );
-};
-
 export const getFiles = (category) => {
   return api.get(`/api/v1/files/${category}`);
 };
 
-export const downloadFileUrl = (path) => {
-  return (
-    import.meta.env.VITE_API_BASE_URL +
-    "/api/v1/files/download" +
-    path.replace("/files", "")
-  );
+export const downloadFileUrl = (id) => {
+  return import.meta.env.VITE_API_BASE_URL + "/api/v1/files/download/" + id;
 };
 
-export const viewFileUrl = (path) => {
-  return (
-    import.meta.env.VITE_API_BASE_URL +
-    "/api/v1/files/view" +
-    path.replace("/files", "")
-  );
+// export const viewFileUrl = (id) => {
+//   return import.meta.env.VITE_API_BASE_URL + "/api/v1/files/view/" + id;
+// };
+
+export const viewFileUrl = (filename) => {
+  return import.meta.env.VITE_API_BASE_URL + "/api/v1/files/view/" + filename;
 };
 
 export const uploadFile = (formData, onProgress) => {
@@ -44,6 +32,14 @@ export const uploadFile = (formData, onProgress) => {
         );
         onProgress(percent);
       }
+    },
+  });
+};
+
+export const deleteFile = (id) => {
+  return api.delete("/api/v1/files", {
+    params: {
+      id: id,
     },
   });
 };

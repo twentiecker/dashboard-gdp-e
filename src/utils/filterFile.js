@@ -9,7 +9,7 @@ const filterByFileName = (items, keyword) => {
   const regex = new RegExp(`\\b${safeKeyword}\\b`, "i");
 
   return items.filter((item) => {
-    const name = item.file_name || "";
+    const name = item.filename || "";
     return regex.test(name);
   });
 };

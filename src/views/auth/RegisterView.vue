@@ -4,6 +4,7 @@ import { zodResolver } from "@primevue/forms/resolvers/zod";
 import { useToast } from "primevue/usetoast";
 import { z } from "zod";
 import { useRouter } from "vue-router";
+import { register } from "@/services/authService";
 
 const toast = useToast();
 const router = useRouter();
@@ -58,13 +59,35 @@ const resolver = ref(
   ),
 );
 
-const onFormSubmit = ({ valid, values }) => {
-  if (valid) {
-    console.log(values);
+const onFormSubmit = async ({ valid, values }) => {
+  if (!valid) return;
+
+  try {
+    const payload = {
+      name: values.name,
+      email: values.username, // mapping ke backend
+      password: values.password,
+      role: values.role.code, // ambil code
+    };
+
+    await register(payload);
 
     toast.add({
       severity: "success",
-      summary: "Registration is success. Go to login page!",
+      summary: "Registration success!",
+      detail: "User berhasil dibuat",
+      life: 3000,
+    });
+
+    // optional: redirect
+    router.push({ name: "ManageUser" });
+  } catch (err) {
+    console.error(err);
+
+    toast.add({
+      severity: "error",
+      summary: "Registration failed",
+      detail: err.response?.data?.detail || "Terjadi kesalahan saat register",
       life: 3000,
     });
   }

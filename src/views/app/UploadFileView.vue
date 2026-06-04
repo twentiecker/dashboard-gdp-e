@@ -3,8 +3,11 @@ import { ref, computed } from "vue";
 import { useToast } from "primevue/usetoast";
 import { uploadFile } from "@/services/fileService";
 import { categoryContent } from "@/constants/categoryContent";
+import { useAuthStore } from "@/stores/auth";
 
 const toast = useToast();
+const auth = useAuthStore();
+const uploadedBy = ref(auth.user.email);
 
 const selectedCategory = ref(null);
 
@@ -117,6 +120,17 @@ const upload = async (event) => {
 
     <h1>Upload File</h1>
 
+    <!-- Input Uploaded By -->
+    <div class="flex flex-col gap-2">
+      <label class="font-semibold">Uploaded By</label>
+      <InputText
+        disabled
+        v-model="uploadedBy"
+        placeholder="Masukkan nama uploader"
+        class="w-full"
+      />
+    </div>
+
     <div class="flex flex-col gap-2">
       <label class="font-medium">Jenis File</label>
       <Select
@@ -125,12 +139,20 @@ const upload = async (event) => {
         :options="category"
         optionLabel="name"
         class="w-full"
+        placeholder="Select a Category"
       />
     </div>
 
     <div class="flex flex-col gap-2">
       <label class="font-medium">Tanggal Rilis</label>
-      <DatePicker v-model="date" dateFormat="dd/mm/yy" />
+      <DatePicker
+        v-model="date"
+        dateFormat="dd/mm/yy"
+        showIcon
+        fluid
+        iconDisplay="input"
+        placeholder="Date"
+      />
     </div>
 
     <FileUpload

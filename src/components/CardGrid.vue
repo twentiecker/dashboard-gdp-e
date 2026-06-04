@@ -1,5 +1,5 @@
 <script setup>
-import { downloadRecentFileUrl } from "@/services/fileService";
+import { downloadFileUrl } from "@/services/fileService";
 import BaseCard from "./BaseCard.vue";
 
 const props = defineProps({
@@ -9,10 +9,10 @@ const props = defineProps({
   },
 });
 
-const handleClick = (item) => {
+const handleClick = (id) => {
   const link = document.createElement("a");
-  link.href = downloadRecentFileUrl(item.filePath);
-  link.download = item.filename;
+  link.href = downloadFileUrl(id);
+  // link.download = item.filename;
   link.click();
 };
 </script>
@@ -29,7 +29,7 @@ const handleClick = (item) => {
         :size="item.size"
         :date="item.date"
         :jenis-file="item.jenisFile"
-        @click="handleClick(item)"
+        @click="handleClick(item.id)"
       />
     </div>
   </div>

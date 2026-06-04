@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
+import { categoryContent } from "@/constants/categoryContent";
 import authRoutes from "@/router/auth.routes";
 import appRoutes from "@/router/app.routes";
 import errorRoutes from "@/router/error.routes";
@@ -39,11 +40,51 @@ router.beforeEach((to) => {
   }
 
   // =========================
+  // KHUSUS ROLE LAPRES KE HOME
+  // =========================
+  if (to.name === "Home" && auth.user?.role === "lapres") {
+    return {
+      name: "Kompilasi",
+      params: { pdb: "pengeluaran" },
+    };
+  }
+
+  // =========================
+  // KHUSUS ROLE MAGANG KE HOME
+  // =========================
+  if (to.name === "Home" && auth.user?.role === "magang") {
+    return { name: "Dashboard" };
+  }
+
+  // =========================
+  // KHUSUS ROLE LAPRES KE MATERI LAPRES
+  // =========================
+  if (to.meta.restrictCategoryByRole) {
+    const role = auth.user?.role;
+    const category = to.params.category;
+
+    if (role === "lapres" && category !== "lapres") {
+      return { name: "Unauthorized" };
+    }
+  }
+
+  // =========================
   // ROLE CHECK (MULTI ROLE)
   // =========================
   const allowedRoles = to.meta.roles;
   if (allowedRoles && !allowedRoles.includes(auth.user?.role)) {
     return { name: "Unauthorized" };
+  }
+
+  // =========================
+  // VALIDASI PARAMS CATEGORY
+  // =========================
+  if (to.meta.validateCategory) {
+    const contentData = categoryContent[to.params.category];
+
+    if (!contentData) {
+      return { name: "NotFound" };
+    }
   }
 
   // role check

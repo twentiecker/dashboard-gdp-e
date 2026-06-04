@@ -60,7 +60,6 @@ const upload = async (event) => {
         progress.value = percent;
       },
     });
-    console.log(res);
 
     response.value = res;
 

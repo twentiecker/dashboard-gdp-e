@@ -8,20 +8,24 @@ import Disclaimer from "@/components/Disclaimer.vue";
 
 const route = useRoute();
 const data = ref([]);
+const first = ref(0);
 
 const content = ref({ title: "" });
 
 const loadFiles = async () => {
   try {
-    const res = await getFiles(route.params.pdb);
+    const res = await getFiles(route.params.category);
     data.value = res.data;
+
+    // 🔥 reset ke halaman 1
+    first.value = 0;
   } catch (err) {
     console.error(err);
   }
 };
 
 watch(
-  () => route.params.pdb,
+  () => route.params.category,
   (val) => {
     content.value = categoryContent[val] || {
       title: "Tidak ditemukan",
@@ -31,15 +35,19 @@ watch(
   { immediate: true },
 );
 
-const downloadFile = (file) => {
+const downloadFile = (id) => {
   const link = document.createElement("a");
-  link.href = downloadFileUrl(file.path);
-  link.download = file.original_name;
+  link.href = downloadFileUrl(id);
+  // link.download = file.original_name;
   link.click();
 };
 
-const viewFile = (file) => {
-  window.open(viewFileUrl(file.path), "_blank");
+// const viewFile = (id) => {
+//   window.open(viewFileUrl(id), "_blank");
+// };
+
+const viewFile = (filename) => {
+  window.open(viewFileUrl(filename), "_blank");
 };
 </script>
 
@@ -54,20 +62,22 @@ const viewFile = (file) => {
         :value="data"
         paginator
         :rows="10"
-        sortField="file_name"
+        :first="first"
+        @page="(e) => (first = e.first)"
+        sortField="filename"
         :sortOrder="-1"
         responsiveLayout="stack"
         breakpoint="768px"
       >
-        <Column header="FILE NAME" field="file_name" sortable>
+        <Column header="FILE NAME" field="filename" sortable>
           <template #body="slotProps">
             <div class="flex items-center gap-3">
               <img
-                :src="`/icons/${getFileType(slotProps.data.ext_name)}.png`"
-                :alt="getFileType(slotProps.data.ext_name)"
+                :src="`/icons/${getFileType(slotProps.data.filename)}.png`"
+                :alt="getFileType(slotProps.data.filename)"
                 class="w-8"
               />
-              <p>{{ slotProps.data.file_name }}</p>
+              <p>{{ slotProps.data.filename.split("_")[0] }}</p>
             </div>
           </template>
         </Column>
@@ -83,12 +93,12 @@ const viewFile = (file) => {
             <div class="flex justify-center gap-3">
               <i
                 class="pi pi-download cursor-pointer"
-                @click="downloadFile(slotProps.data)"
+                @click="downloadFile(slotProps.data.id)"
               ></i
               ><i
-                v-if="slotProps.data.ext_name === '.pdf'"
+                v-if="getFileType(slotProps.data.filename) === 'pdf'"
                 class="pi pi-eye cursor-pointer"
-                @click="viewFile(slotProps.data)"
+                @click="viewFile(slotProps.data.filename)"
               ></i>
             </div>
           </template>

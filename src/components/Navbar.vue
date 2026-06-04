@@ -403,13 +403,23 @@ const endMenu = ref();
 const endItems = computed(() => {
   const items = [];
 
-  if (auth.user.role === "admin") {
+  if (auth.user?.role === "admin") {
     const adminMenus = [
-      { label: "Register", icon: "pi pi-user-plus", route: "Register" },
+      { label: "Register User", icon: "pi pi-user-plus", route: "Register" },
+      {
+        label: "Manage User",
+        icon: "pi pi-users",
+        route: "ManageUser",
+      },
       { label: "Upload File", icon: "pi pi-file", route: "UploadFile" },
       {
+        label: "Manage File",
+        icon: "pi pi-folder-open",
+        route: "ManageFile",
+      },
+      {
         label: "Upload Monitoring",
-        icon: "pi pi-database",
+        icon: "pi pi-chart-pie",
         route: "UploadMonitoring",
       },
     ];
@@ -497,7 +507,7 @@ const toggle = (event) => {
             aria-controls="overlay_menu"
             ><div class="flex items-center gap-2">
               <Image src="/logo.png" alt="Image" width="21" />
-              <span class="font-medium">{{ auth.user.role }}</span>
+              <span class="font-medium">{{ auth.user?.role }}</span>
               <i class="pi pi-angle-down" style="font-size: 1rem"></i></div
           ></Button>
           <Menu
