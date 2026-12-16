@@ -32,7 +32,7 @@ export const uploadMonitoringExcel = async ({
       "Content-Type": "multipart/form-data",
     },
     onUploadProgress: (progressEvent) => {
-      if (onProgress) {
+      if (onProgress && progressEvent.total > 0) {
         const percent = Math.round(
           (progressEvent.loaded * 100) / progressEvent.total,
         );

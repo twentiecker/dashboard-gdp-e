@@ -9,6 +9,8 @@ import { formatPercent, formatNumber } from "@/utils/format";
 import Arrow from "@/components/Arrow.vue";
 
 const loading = ref(false);
+const loadError = ref("");
+const hasPeriodData = ref(false);
 
 const selectedYear = ref(null);
 const years = ref([]);
@@ -44,6 +46,7 @@ onMounted(async () => {
   try {
     await initData();
   } catch (error) {
+    loadError.value = "Gagal memuat daftar tahun Monitoring.";
     console.error("Gagal load tahun monitoring:", error);
   }
 });
@@ -158,8 +161,12 @@ const loadChart = async (tahun, triwulan, isCurrent) => {
     buildChartTop(result.eksternal);
     buildChartBottom(result.internal);
     buildChart(transformChartData(rows));
+    hasPeriodData.value = true;
   } catch (error) {
-    if (isCurrent()) console.error("Gagal load monitoring progress:", error);
+    if (isCurrent()) {
+      loadError.value = "Gagal memuat data Monitoring untuk periode yang dipilih.";
+      console.error("Gagal load monitoring progress:", error);
+    }
   } finally {
     if (isCurrent()) loading.value = false;
   }
@@ -555,6 +562,9 @@ const setChartOptions = () => {
 watch(
   () => [selectedYear.value?.code, selectedQuarter.value?.code],
   ([year, quarter], _previousPeriod, onCleanup) => {
+    hasPeriodData.value = false;
+    loadError.value = "";
+    loading.value = false;
     if (year && quarter) {
       let current = true;
       onCleanup(() => {
@@ -587,7 +597,13 @@ watch(
         />
       </div>
 
-      <div class="flex gap-4 items-center">
+      <p v-if="loadError" class="mt-4 text-red-600 dark:text-red-400" role="alert">
+        {{ loadError }}
+      </p>
+      <p v-else-if="loading" class="mt-4" role="status">
+        Memuat data Monitoring...
+      </p>
+      <div v-else-if="hasPeriodData" class="flex gap-4 items-center">
         <div class="flex-1">
           <Fieldset legend="Target Pemasukan Data">
             <h1>{{ totalTarget }}</h1>
@@ -600,7 +616,7 @@ watch(
         </div>
       </div>
     </Panel>
-    <Panel header="Pemasukan Indikator PDB">
+    <Panel v-if="hasPeriodData" header="Pemasukan Indikator PDB">
       <div class="flex justify-center gap-4">
         <div class="flex items-center">
           <Chart
@@ -648,7 +664,7 @@ watch(
         </div>
       </div>
     </Panel>
-    <Panel header="Persentase Pemasukan Data PDB">
+    <Panel v-if="hasPeriodData" header="Persentase Pemasukan Data PDB">
       <div class="flex">
         <Chart
           type="bar"
