@@ -1,6 +1,10 @@
 <script setup>
 import { ref, onMounted, watch } from "vue";
-import { getMonitoringProgress, getProgress } from "@/services/monitorService";
+import {
+  getMonitoringProgress,
+  getMonitoringYears,
+  getProgress,
+} from "@/services/monitorService";
 import { formatPercent, formatNumber } from "@/utils/format";
 import Arrow from "@/components/Arrow.vue";
 
@@ -37,7 +41,11 @@ onMounted(async () => {
   chartOptionsTop.value = setChartOptionsTop();
   chartOptionsBottom.value = setChartOptionsBottom();
 
-  await initData();
+  try {
+    await initData();
+  } catch (error) {
+    console.error("Gagal load tahun monitoring:", error);
+  }
 });
 
 // function pisah internal / eksternal
@@ -118,70 +126,56 @@ const transformChartData = (source) => {
 };
 
 const initData = async () => {
-  const progress = await getProgress({
-    group_by: "tahun",
-    triwulan: selectedQuarter.value.code,
-  });
-
-  years.value = progress.map((el) => ({
-    name: el.tahun,
-    code: parseInt(el.tahun),
-  }));
+  const availableYears = await getMonitoringYears();
+  years.value = availableYears.map((year) => ({ name: year, code: year }));
 
   if (!selectedYear.value) {
-    selectedYear.value = years.value[years.value.length - 1];
+    selectedYear.value = years.value.at(-1) ?? null;
   }
 };
 
-const loadChart = async () => {
+const loadChart = async (tahun, triwulan, isCurrent) => {
   try {
     loading.value = true;
 
-    const progress = await getProgress({
-      group_by: "tahun",
-      triwulan: selectedQuarter.value.code,
-    });
+    const period = { tahun, triwulan };
+    const [progress, intex, intexPjk, rows] = await Promise.all([
+      getProgress({ ...period, group_by: "tahun" }),
+      getProgress({ ...period, group_by: "internal_external" }),
+      getMonitoringProgress({
+        ...period,
+        group_by: "internal_external,pjk_neraca",
+      }),
+      getMonitoringProgress({ ...period, group_by: "komponen" }),
+    ]);
 
-    const intex = await getProgress({
-      group_by: "internal_external",
-      triwulan: selectedQuarter.value.code,
-    });
-
-    const intexPjk = await getMonitoringProgress({
-      group_by: "internal_external,pjk_neraca",
-      triwulan: selectedQuarter.value.code,
-    });
+    if (!isCurrent()) return;
 
     const result = splitChartData(intexPjk);
-
-    const rows = await getMonitoringProgress({
-      group_by: "komponen",
-      triwulan: selectedQuarter.value.code,
-    });
-
-    buildCardTotal(progress);
-    buildChartPie(progress);
+    buildCardTotal(progress[0]);
+    buildChartPie(progress[0]);
     buildCardIntex(intex);
     buildChartTop(result.eksternal);
     buildChartBottom(result.internal);
     buildChart(transformChartData(rows));
   } catch (error) {
-    console.error("Gagal load monitoring progress:", error);
+    if (isCurrent()) console.error("Gagal load monitoring progress:", error);
   } finally {
-    loading.value = false;
+    if (isCurrent()) loading.value = false;
   }
 };
 
-const buildCardTotal = (rows) => {
-  totalTarget.value = formatNumber(rows[0].jumlah_target);
-  totalPemasukan.value = formatNumber(rows[0].jumlah_data_masuk);
+const buildCardTotal = (summary) => {
+  totalTarget.value = formatNumber(summary?.jumlah_target);
+  totalPemasukan.value = formatNumber(summary?.jumlah_data_masuk);
 };
 
-const buildChartPie = (rows) => {
+const buildChartPie = (summary) => {
   const documentStyle = getComputedStyle(document.documentElement);
 
   const labels = ["Tersedia", "Belum Tersedia"];
-  const data = [rows[0].progress_persen, 100 - rows[0].progress_persen];
+  const progress = summary?.progress_persen;
+  const data = summary ? [progress, 100 - progress] : [];
 
   chartDataPie.value = {
     labels,
@@ -257,8 +251,10 @@ const setChartOptionsPie = () => {
 };
 
 const buildCardIntex = (rows) => {
-  persenEksternal.value = formatPercent(rows[0].progress_persen);
-  persenInternal.value = formatPercent(rows[1].progress_persen);
+  const external = rows.find((row) => row.internal_external === "Eksternal");
+  const internal = rows.find((row) => row.internal_external === "Internal");
+  persenEksternal.value = formatPercent(external?.progress_persen);
+  persenInternal.value = formatPercent(internal?.progress_persen);
 };
 
 const buildChartTop = (rows) => {
@@ -558,9 +554,13 @@ const setChartOptions = () => {
 
 watch(
   () => [selectedYear.value?.code, selectedQuarter.value?.code],
-  ([year, quarter]) => {
+  ([year, quarter], _previousPeriod, onCleanup) => {
     if (year && quarter) {
-      loadChart();
+      let current = true;
+      onCleanup(() => {
+        current = false;
+      });
+      loadChart(year, quarter, () => current);
     }
   },
 );

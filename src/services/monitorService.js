@@ -61,6 +61,7 @@ export const getMonitoringProgress = async (params = {}) => {
     params: {
       group_by: params.group_by,
       triwulan: params.triwulan,
+      tahun: params.tahun,
     },
   });
 
@@ -84,8 +85,14 @@ export const getProgress = async (params = {}) => {
     params: {
       group_by: params.group_by,
       triwulan: params.triwulan,
+      tahun: params.tahun,
     },
   });
 
+  return data;
+};
+
+export const getMonitoringYears = async () => {
+  const { data } = await api.get("/api/v1/monitoring/years");
   return data;
 };
