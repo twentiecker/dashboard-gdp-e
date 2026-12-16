@@ -2,11 +2,12 @@
 import { ref, watch } from "vue";
 import { useConfirm } from "primevue/useconfirm";
 import { useToast } from "primevue/usetoast";
-import { getUsers, deleteUser } from "@/services/authService";
+import { getUsers, deleteUser, seedUsers } from "@/services/authService";
 import { categoryRole } from "@/constants/categoryRole";
 
 const data = ref([]);
 const first = ref(0);
+const seeding = ref(false);
 
 const categories = ref(
   Object.entries(categoryRole).map(([code, value]) => ({
@@ -16,22 +17,24 @@ const categories = ref(
 );
 const selectedCategory = ref(categories.value[0]);
 
-const loadFiles = async () => {
+const loadUsers = async () => {
   try {
     const res = await getUsers(selectedCategory.value.code);
     data.value = res.data;
 
     // 🔥 reset ke halaman 1
     first.value = 0;
+    return true;
   } catch (err) {
     console.error(err);
+    return false;
   }
 };
 
 watch(
   selectedCategory,
   () => {
-    loadFiles();
+    loadUsers();
   },
   { immediate: true },
 );
@@ -42,6 +45,45 @@ const deleteAction = (email) => {
 
 const confirm = useConfirm();
 const toast = useToast();
+
+const confirmSeedUsers = () => {
+  if (seeding.value) return;
+
+  confirm.require({
+    header: "Seed Users",
+    message: "Tambahkan akun dari daftar seed? Akun yang sudah ada akan dilewati.",
+    rejectProps: { label: "Batal", severity: "secondary", outlined: true },
+    acceptProps: { label: "Jalankan seed" },
+    accept: async () => {
+      if (seeding.value) return;
+      seeding.value = true;
+
+      try {
+        await seedUsers();
+        const reloaded = await loadUsers();
+        toast.add({
+          severity: reloaded ? "success" : "warn",
+          summary: "Seed user selesai",
+          detail: reloaded
+            ? "Daftar user sudah dimuat ulang."
+            : "Daftar user gagal dimuat ulang. Muat ulang halaman untuk melihat hasilnya.",
+          life: 4000,
+        });
+      } catch (error) {
+        toast.add({
+          severity: "error",
+          summary: "Seed user gagal",
+          detail: error.response?.status === 403
+            ? "Fitur ini hanya tersedia untuk admin aktif."
+            : "Seed user belum berhasil. Coba lagi.",
+          life: 4000,
+        });
+      } finally {
+        seeding.value = false;
+      }
+    },
+  });
+};
 
 const confirmDelete = (email) => {
   confirm.require({
@@ -96,7 +138,16 @@ const confirmDelete = (email) => {
 
 <template>
   <div class="app-container">
-    <h1>Manage User</h1>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h1>Manage User</h1>
+      <Button
+        label="Seed Users"
+        icon="pi pi-users"
+        :loading="seeding"
+        :disabled="seeding"
+        @click="confirmSeedUsers"
+      />
+    </div>
     <FloatLabel class="w-full" variant="in">
       <Select
         v-model="selectedCategory"

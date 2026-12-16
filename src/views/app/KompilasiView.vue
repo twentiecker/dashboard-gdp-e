@@ -1,7 +1,8 @@
 <script setup>
+import { useFileActions } from "@/composables/useFileActions";
 import { ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import { getFiles, downloadFileUrl, viewFileUrl } from "@/services/fileService";
+import { getFiles } from "@/services/fileService";
 import { getFileType } from "@/utils/fileType";
 import { categoryContent } from "@/constants/categoryContent";
 import Disclaimer from "@/components/Disclaimer.vue";
@@ -35,20 +36,7 @@ watch(
   { immediate: true },
 );
 
-const downloadFile = (id) => {
-  const link = document.createElement("a");
-  link.href = downloadFileUrl(id);
-  // link.download = file.original_name;
-  link.click();
-};
-
-// const viewFile = (id) => {
-//   window.open(viewFileUrl(id), "_blank");
-// };
-
-const viewFile = (filename) => {
-  window.open(viewFileUrl(filename), "_blank");
-};
+const { downloadFile, viewFile } = useFileActions();
 </script>
 
 <template>
@@ -93,7 +81,7 @@ const viewFile = (filename) => {
             <div class="flex justify-center gap-3">
               <i
                 class="pi pi-download cursor-pointer"
-                @click="downloadFile(slotProps.data.id)"
+                @click="downloadFile(slotProps.data.id, slotProps.data.filename)"
               ></i
               ><i
                 v-if="getFileType(slotProps.data.filename) === 'pdf'"

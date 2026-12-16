@@ -1,5 +1,5 @@
 import axios from "axios";
-import { useAuthStore } from "@/stores/auth";
+import { isSessionRejected, useAuthStore } from "@/stores/auth";
 import router from "@/router";
 
 const api = axios.create({
@@ -46,9 +46,12 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    // ❗ SKIP kalau request refresh itu sendiri gagal
-    if (originalRequest.url.endsWith("/auth/refresh")) {
-      logout();
+    if (
+      originalRequest.skipAuthRefresh ||
+      originalRequest.url.endsWith("/auth/logout") ||
+      originalRequest.url.endsWith("/auth/refresh") ||
+      auth.isSigningOut
+    ) {
       return Promise.reject(error);
     }
 
@@ -88,7 +91,7 @@ api.interceptors.response.use(
       return api(originalRequest);
     } catch (err) {
       processQueue(err, null);
-      logout();
+      if (!auth.isSigningOut && isSessionRejected(err)) logout();
       return Promise.reject(err);
     } finally {
       isRefreshing = false;

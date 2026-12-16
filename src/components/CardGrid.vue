@@ -1,5 +1,5 @@
 <script setup>
-import { downloadFileUrl } from "@/services/fileService";
+import { useFileActions } from "@/composables/useFileActions";
 import BaseCard from "./BaseCard.vue";
 
 const props = defineProps({
@@ -9,12 +9,7 @@ const props = defineProps({
   },
 });
 
-const handleClick = (id) => {
-  const link = document.createElement("a");
-  link.href = downloadFileUrl(id);
-  // link.download = item.filename;
-  link.click();
-};
+const { downloadFile } = useFileActions();
 </script>
 
 <template>
@@ -29,7 +24,7 @@ const handleClick = (id) => {
         :size="item.size"
         :date="item.date"
         :jenis-file="item.jenisFile"
-        @click="handleClick(item.id)"
+        @click="downloadFile(item.id, item.filename)"
       />
     </div>
   </div>

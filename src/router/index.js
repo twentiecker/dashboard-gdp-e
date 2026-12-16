@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from "vue-router";
+import { useToast } from "primevue/usetoast";
 import { useAuthStore } from "@/stores/auth";
 import { categoryContent } from "@/constants/categoryContent";
 import authRoutes from "@/router/auth.routes";
@@ -12,40 +13,46 @@ const router = createRouter({
   routes,
 });
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   const auth = useAuthStore();
-
-  // restore session jika ada token
-  if (!auth.user && auth.accessToken) {
-    auth.init();
-  }
 
   // =========================
   // AUTH CHECK
   // =========================
   const requiresAuth = to.matched.some((record) => record.meta.requiresAuth);
-  if (requiresAuth && !auth.isAuthenticated) {
-    return { name: "Login" };
+  if (requiresAuth && (!auth.accessToken || !auth.user)) {
+    const toast = useToast();
+    try {
+      if (!(await auth.restoreSession())) return { name: "Login" };
+    } catch {
+      toast.add({
+        group: "session",
+        severity: "error",
+        summary: "Sesi belum bisa dipulihkan",
+        detail: "Periksa koneksi lalu coba buka halaman ini lagi.",
+        life: 5000,
+      });
+      return false;
+    }
   }
-
-  // if (to.meta.requiresAuth && !auth.isAuthenticated) {
-  //   return { name: "Unauthorized" };
-  // }
 
   // =========================
   // JIKA SUDAH LOGIN, TIDAK BISA KE LOGIN PAGE
   // =========================
-  if (to.name === "login" && auth.isAuthenticated) {
+  if (to.name === "Login" && auth.isAuthenticated && auth.user) {
     return { name: "Home" };
   }
 
   // =========================
-  // KHUSUS ROLE LAPRES KE HOME
+  // KHUSUS ROLE LAPRES DAN DNP, HOME DIARAHKAN KE MATERI LAPRES
   // =========================
-  if (to.name === "Home" && auth.user?.role === "lapres") {
+  if (
+    to.name === "Home" &&
+    (auth.user?.role === "lapres" || auth.user?.role === "dnp")
+  ) {
     return {
-      name: "Kompilasi",
-      params: { pdb: "pengeluaran" },
+      name: "Materi",
+      params: { category: "lapres" },
     };
   }
 
@@ -63,7 +70,7 @@ router.beforeEach((to) => {
     const role = auth.user?.role;
     const category = to.params.category;
 
-    if (role === "lapres" && category !== "lapres") {
+    if ((role === "lapres" || role === "dnp") && category !== "lapres") {
       return { name: "Unauthorized" };
     }
   }
@@ -86,11 +93,6 @@ router.beforeEach((to) => {
       return { name: "NotFound" };
     }
   }
-
-  // role check
-  // if (to.meta.role && auth.user?.role !== to.meta.role) {
-  //   return { name: "Unauthorized" };
-  // }
 
   return true;
 });

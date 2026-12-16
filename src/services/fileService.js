@@ -1,5 +1,11 @@
 import api from "@/services/api";
 
+// Move authenticated transfers off URLs cached before the CORS headers changed.
+const fileTransferOptions = {
+  responseType: "blob",
+  params: { v: 2 },
+};
+
 export const getRecentFiles = (limit = 6) => {
   return api.get(`/api/v1/files/data/recent?limit=${limit}`);
 };
@@ -8,16 +14,12 @@ export const getFiles = (category) => {
   return api.get(`/api/v1/files/${category}`);
 };
 
-export const downloadFileUrl = (id) => {
-  return import.meta.env.VITE_API_BASE_URL + "/api/v1/files/download/" + id;
+export const getDownloadBlob = (id) => {
+  return api.get(`/api/v1/files/download/${id}`, fileTransferOptions);
 };
 
-// export const viewFileUrl = (id) => {
-//   return import.meta.env.VITE_API_BASE_URL + "/api/v1/files/view/" + id;
-// };
-
-export const viewFileUrl = (filename) => {
-  return import.meta.env.VITE_API_BASE_URL + "/api/v1/files/view/" + filename;
+export const getPreviewBlob = (filename) => {
+  return api.get(`/api/v1/files/view/${encodeURIComponent(filename)}`, fileTransferOptions);
 };
 
 export const uploadFile = (formData, onProgress) => {

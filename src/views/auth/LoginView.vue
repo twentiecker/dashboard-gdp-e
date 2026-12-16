@@ -68,11 +68,22 @@ const onFormSubmit = async ({ valid, values }) => {
     });
 
     router.push({ name: "Home" });
-  } catch (err) {
+  } catch (error) {
+    const response = error.response;
+    let detail = "Login belum berhasil. Coba lagi.";
+
+    if (response?.status === 401) {
+      detail = "Email atau password salah.";
+    } else if (response?.status === 403 && response.data?.detail === "User inactive") {
+      detail = "Akun tidak aktif.";
+    } else if (error.request && !response) {
+      detail = "Tidak dapat terhubung ke server. Coba lagi.";
+    }
+
     toast.add({
       severity: "error",
       summary: "Login gagal",
-      detail: "Email atau password salah",
+      detail,
       life: 3000,
     });
   } finally {

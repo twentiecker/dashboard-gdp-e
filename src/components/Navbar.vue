@@ -1,10 +1,12 @@
 <script setup>
 import { ref, computed } from "vue";
 import { useRouter } from "vue-router";
+import { useToast } from "primevue/usetoast";
 import { useAuthStore } from "@/stores/auth";
 
 const router = useRouter();
 const auth = useAuthStore();
+const toast = useToast();
 
 // =======================================================
 // ========================= MENU ========================
@@ -393,9 +395,21 @@ const items = computed(() => {
 // ]);
 
 // const login = () => router.push({ name: "Login" });
-const logout = () => {
-  auth.logout();
-  router.push({ name: "Login" });
+const logout = async () => {
+  if (auth.isSigningOut) return;
+
+  try {
+    await auth.signOut();
+    await router.push({ name: "Login" });
+  } catch {
+    toast.add({
+      group: "signout",
+      severity: "error",
+      summary: "Logout gagal",
+      detail: "Pencabutan sesi belum dikonfirmasi. Silakan coba lagi.",
+      life: 5000,
+    });
+  }
 };
 
 const endMenu = ref();
@@ -436,6 +450,7 @@ const endItems = computed(() => {
   items.push({
     label: "Signout",
     icon: "pi pi-sign-out",
+    disabled: auth.isSigningOut,
     command: () => logout(),
   });
 
@@ -448,6 +463,7 @@ const toggle = (event) => {
 </script>
 
 <template>
+  <Toast group="signout" />
   <div class="sticky top-0 z-50">
     <Menubar
       :model="items"

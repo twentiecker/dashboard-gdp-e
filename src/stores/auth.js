@@ -1,23 +1,61 @@
 import { defineStore } from "pinia";
-import { login as loginAPI, refreshToken } from "@/services/authService";
+import { login as loginAPI, refreshToken, revokeSession } from "@/services/authService";
 import { jwtDecode } from "jwt-decode";
+import { getMyProfile } from "@/services/userService";
+
+let pendingRefresh;
+
+function readStoredUser() {
+  try {
+    return JSON.parse(localStorage.getItem("user"));
+  } catch {
+    return null;
+  }
+}
+
+export function isSessionRejected(error) {
+  const status = error.response?.status;
+  return status === 401 || status === 403 || status === 404;
+}
 
 export const useAuthStore = defineStore("auth", {
   state: () => ({
     accessToken: localStorage.getItem("access_token") || null,
     refreshToken: localStorage.getItem("refresh_token") || null,
-    user: null,
+    user: readStoredUser(),
+    isSigningOut: false,
   }),
 
   actions: {
-    init() {
-      if (this.accessToken) {
-        this.setUserFromToken(this.accessToken);
+    async restoreSession() {
+      if (this.accessToken && this.user) return true;
 
-        if (!this.user) {
-          this.logout(); // 🔥 auto cleanup kalau token invalid
+      if (this.accessToken && !this.isTokenExpired(this.accessToken)) {
+        try {
+          const user = await getMyProfile();
+          this.user = user;
+          localStorage.setItem("user", JSON.stringify(user));
+          return true;
+        } catch (error) {
+          if (error.response?.status === 403) {
+            this.logout();
+            return false;
+          }
+          if (error.response?.status !== 401) throw error;
         }
       }
+
+      if (this.refreshToken) {
+        try {
+          await this.refresh();
+          return true;
+        } catch (error) {
+          if (!isSessionRejected(error)) throw error;
+        }
+      }
+
+      this.logout();
+      return false;
     },
 
     async login(username, password) {
@@ -25,11 +63,11 @@ export const useAuthStore = defineStore("auth", {
 
       this.accessToken = res.access_token;
       this.refreshToken = res.refresh_token;
-
-      this.setUserFromToken(res.access_token); // 🔥 penting
+      this.user = res.user;
 
       localStorage.setItem("access_token", res.access_token);
       localStorage.setItem("refresh_token", res.refresh_token);
+      localStorage.setItem("user", JSON.stringify(res.user));
     },
 
     logout() {
@@ -39,36 +77,49 @@ export const useAuthStore = defineStore("auth", {
 
       localStorage.removeItem("access_token");
       localStorage.removeItem("refresh_token");
+      localStorage.removeItem("user");
+    },
+
+    async signOut() {
+      if (this.isSigningOut) return;
+      this.isSigningOut = true;
+
+      try {
+        await pendingRefresh?.catch(() => {});
+        if (this.accessToken && this.refreshToken) {
+          await revokeSession(this.accessToken, this.refreshToken);
+        }
+        this.logout();
+      } finally {
+        this.isSigningOut = false;
+      }
     },
 
     async refresh() {
-      const res = await refreshToken(this.refreshToken);
+      if (pendingRefresh) return pendingRefresh;
 
-      this.accessToken = res.access_token;
-      this.refreshToken = res.refresh_token;
+      pendingRefresh = refreshToken(this.refreshToken).then((res) => {
+        this.accessToken = res.access_token;
+        this.refreshToken = res.refresh_token;
+        this.user = res.user;
 
-      this.setUserFromToken(res.access_token); // 🔥 update user
-
-      localStorage.setItem("access_token", res.access_token);
-      localStorage.setItem("refresh_token", res.refresh_token);
+        localStorage.setItem("access_token", res.access_token);
+        localStorage.setItem("refresh_token", res.refresh_token);
+        localStorage.setItem("user", JSON.stringify(res.user));
+      });
+      try {
+        await pendingRefresh;
+      } finally {
+        pendingRefresh = undefined;
+      }
     },
 
-    setUserFromToken(token) {
+    isTokenExpired(token) {
       try {
         const decoded = jwtDecode(token);
-
-        // 🔥 cek expired
-        if (decoded.exp * 1000 < Date.now()) {
-          throw new Error("Token expired");
-        }
-
-        this.user = {
-          email: decoded.sub,
-          role: decoded.role,
-        };
-      } catch (err) {
-        console.error("Invalid token");
-        this.user = null;
+        return !Number.isFinite(decoded.exp) || decoded.exp * 1000 <= Date.now();
+      } catch {
+        return true;
       }
     },
   },

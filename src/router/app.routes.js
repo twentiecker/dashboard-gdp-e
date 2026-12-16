@@ -137,6 +137,7 @@ const appRoutes = [
             "xm",
             "lapres",
             "dnpeng",
+            "dnp",
           ],
           restrictCategoryByRole: true,
           validateCategory: true,

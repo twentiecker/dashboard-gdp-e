@@ -1,9 +1,4 @@
-import axios from "axios";
-
-const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL,
-  timeout: 20000,
-});
+import api from "@/services/api";
 
 /**
  * =========================================================
@@ -196,7 +191,7 @@ const cachedGet = async (url, config = {}) => {
     return requestCache.get(key);
   }
 
-  const promise = api.get(url, config);
+  const promise = api.get(url, { timeout: 20000, ...config });
 
   requestCache.set(key, promise);
 
