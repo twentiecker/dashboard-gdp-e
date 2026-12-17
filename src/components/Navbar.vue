@@ -447,6 +447,24 @@ const endItems = computed(() => {
     );
   }
 
+  items.push(
+    {
+      label: "Upload Project",
+      icon: "pi pi-briefcase",
+      command: () => router.push({ name: "UploadProject" }),
+    },
+    {
+      label: "Upload Project Document",
+      icon: "pi pi-file-pdf",
+      command: () => router.push({ name: "UploadProjectDocument" }),
+    },
+    {
+      label: "Manage Project",
+      icon: "pi pi-warehouse",
+      command: () => router.push({ name: "ManageProject" }),
+    },
+  );
+
   items.push({
     label: "Signout",
     icon: "pi pi-sign-out",

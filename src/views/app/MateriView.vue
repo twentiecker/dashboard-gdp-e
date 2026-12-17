@@ -6,6 +6,7 @@ import { getFiles } from "@/services/fileService";
 import { categoryContent } from "@/constants/categoryContent";
 import { getFileType } from "@/utils/fileType";
 import Disclaimer from "@/components/Disclaimer.vue";
+import ProjectExpansion from "@/components/ProjectExpansion.vue";
 
 const route = useRoute();
 const data = ref([]);
@@ -39,6 +40,7 @@ watch(
 
 const { downloadFile, viewFile } = useFileActions();
 
+const visible = ref(false);
 </script>
 
 <template>
@@ -48,6 +50,40 @@ const { downloadFile, viewFile } = useFileActions();
     <Disclaimer
       content="Dokumen ini hanya diperuntukkan bagi internal Direktorat Neraca Pengeluaran dan tidak diperkenankan untuk disebarluaskan kepada pihak eksternal tanpa persetujuan Direktur."
     />
+    <Button
+      v-if="content.title === 'BRS' || content.title === 'Lapres'"
+      label="Projects"
+      @click="visible = true"
+    />
+
+    <Dialog
+      v-model:visible="visible"
+      modal
+      header="Edit Profile"
+      :style="{ width: '75vw' }"
+      maximizable
+    >
+      <template #header>
+        <div class="inline-flex items-center justify-center gap-2">
+          <h1>Projects</h1>
+          <!-- <span class="font-bold whitespace-nowrap">Project</span> -->
+        </div>
+      </template>
+      <!-- <span class="text-surface-500 dark:text-surface-400 block"
+        >Pemeriksaan dokumen Laporan Pertumbuhan Ekonomi Indonesia.</span
+      > -->
+      <p>Pemeriksaan dokumen Laporan Pertumbuhan Ekonomi Indonesia.</p>
+      <div class="flex items-center gap-4 mb-4"></div>
+      <!-- <div class="flex items-center gap-4 mb-4">
+        <label for="username" class="font-semibold w-24">Username</label>
+        <InputText id="username" class="flex-auto" autocomplete="off" />
+      </div>
+      <div class="flex items-center gap-4 mb-2">
+        <label for="email" class="font-semibold w-24">Email</label>
+        <InputText id="email" class="flex-auto" autocomplete="off" />
+      </div> -->
+      <ProjectExpansion :category="route.params.category" />
+    </Dialog>
     <div class="flex flex-col gap-3">
       <DataTable
         :value="data"

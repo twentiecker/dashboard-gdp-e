@@ -202,6 +202,42 @@ const appRoutes = [
           ],
         },
       },
+      {
+        path: "annotator/:category/:documentId",
+        name: "Annotator",
+        component: () => import("@/features/annotator/AnnotatorView.vue"),
+        meta: {
+          roles: [
+            "admin",
+            "direktur",
+            "konsolidator",
+            "pkrt",
+            "pklnprt",
+            "pkp",
+            "pmtb",
+            "pi",
+            "xm",
+            "dnpeng",
+            "lapres",
+            "dnp",
+          ],
+        },
+      },
+      {
+        path: "upload-project",
+        name: "UploadProject",
+        component: () => import("@/views/app/UploadProjectView.vue"),
+      },
+      {
+        path: "upload-project-document",
+        name: "UploadProjectDocument",
+        component: () => import("@/views/app/UploadProjectDocumentView.vue"),
+      },
+      {
+        path: "manage-project",
+        name: "ManageProject",
+        component: () => import("@/views/app/ManageProjectView.vue"),
+      },
     ],
   },
 ];
