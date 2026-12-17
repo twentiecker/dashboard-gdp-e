@@ -61,22 +61,27 @@ export const useAuthStore = defineStore("auth", {
     async login(username, password) {
       const res = await loginAPI(username, password);
 
+      pendingRefresh = undefined;
       this.accessToken = res.access_token;
       this.refreshToken = res.refresh_token;
       this.user = res.user;
 
-      localStorage.setItem("access_token", res.access_token);
       localStorage.setItem("refresh_token", res.refresh_token);
+      localStorage.setItem("access_token", res.access_token);
       localStorage.setItem("user", JSON.stringify(res.user));
     },
 
     logout() {
+      const previousRefreshToken = this.refreshToken;
+      pendingRefresh = undefined;
       this.accessToken = null;
       this.refreshToken = null;
-      this.user = null; // 🔥 reset user
+      this.user = null;
 
-      localStorage.removeItem("access_token");
+      // An older tab can clear its own state without removing a newer saved login.
+      if (localStorage.getItem("refresh_token") !== previousRefreshToken) return;
       localStorage.removeItem("refresh_token");
+      localStorage.removeItem("access_token");
       localStorage.removeItem("user");
     },
 
@@ -98,19 +103,31 @@ export const useAuthStore = defineStore("auth", {
     async refresh() {
       if (pendingRefresh) return pendingRefresh;
 
-      pendingRefresh = refreshToken(this.refreshToken).then((res) => {
-        this.accessToken = res.access_token;
-        this.refreshToken = res.refresh_token;
-        this.user = res.user;
+      const previousRefreshToken = this.refreshToken;
+      const request = refreshToken(previousRefreshToken).then(
+        (res) => {
+          if (pendingRefresh !== request) throw new Error("Sesi sudah berubah.");
+          if (localStorage.getItem("refresh_token") !== previousRefreshToken) {
+            throw new Error("Sesi sudah berubah.");
+          }
+          this.accessToken = res.access_token;
+          this.refreshToken = res.refresh_token;
+          this.user = res.user;
 
-        localStorage.setItem("access_token", res.access_token);
-        localStorage.setItem("refresh_token", res.refresh_token);
-        localStorage.setItem("user", JSON.stringify(res.user));
-      });
+          localStorage.setItem("refresh_token", res.refresh_token);
+          localStorage.setItem("access_token", res.access_token);
+          localStorage.setItem("user", JSON.stringify(res.user));
+        },
+        (error) => {
+          if (pendingRefresh !== request) throw new Error("Sesi sudah berubah.");
+          throw error;
+        },
+      );
+      pendingRefresh = request;
       try {
-        await pendingRefresh;
+        await request;
       } finally {
-        pendingRefresh = undefined;
+        if (pendingRefresh === request) pendingRefresh = undefined;
       }
     },
 

@@ -224,6 +224,11 @@ const appRoutes = [
         },
       },
       {
+        path: "change-password",
+        name: "ChangePassword",
+        component: () => import("@/views/auth/ChangePasswordView.vue"),
+      },
+      {
         path: "upload-project",
         name: "UploadProject",
         component: () => import("@/views/app/UploadProjectView.vue"),

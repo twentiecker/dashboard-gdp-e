@@ -449,6 +449,11 @@ const endItems = computed(() => {
 
   items.push(
     {
+      label: "Change Password",
+      icon: "pi pi-key",
+      command: () => router.push({ name: "ChangePassword" }),
+    },
+    {
       label: "Upload Project",
       icon: "pi pi-briefcase",
       command: () => router.push({ name: "UploadProject" }),
