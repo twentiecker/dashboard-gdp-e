@@ -187,6 +187,14 @@ const items = computed(() => {
       ],
     },
 
+    dataNasional: {
+      label: "Nasional",
+      icon: "pi pi-server",
+      items: [
+        { label: "Dashboard", route: "/nasional" },
+      ],
+    },
+
     dataIndikator: {
       label: "Data & Indikator",
       icon: "pi pi-database",
@@ -197,7 +205,6 @@ const items = computed(() => {
           url: "https://license365bps-my.sharepoint.com/",
           target: "_blank",
         },
-        { label: "Dashboard", route: "/dashboard" },
       ],
     },
 
@@ -247,6 +254,7 @@ const items = computed(() => {
       "beranda",
       "monitoring",
       "insight",
+      "dataNasional",
       "dataIndikator",
       "kompilasi",
       "suplemen",

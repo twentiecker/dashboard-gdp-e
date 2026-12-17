@@ -57,13 +57,6 @@ router.beforeEach(async (to) => {
   }
 
   // =========================
-  // KHUSUS ROLE MAGANG KE HOME
-  // =========================
-  if (to.name === "Home" && auth.user?.role === "magang") {
-    return { name: "Dashboard" };
-  }
-
-  // =========================
   // KHUSUS ROLE LAPRES KE MATERI LAPRES
   // =========================
   if (to.meta.restrictCategoryByRole) {
