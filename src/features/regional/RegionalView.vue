@@ -1234,14 +1234,17 @@ const leftPeriodLabels = computed(() => {
     primaryMethod.value ||
     (agg === "monthly" ? "mtom" : agg === "quarterly" ? "qtoq" : "annual");
 
-  if (ds.source === "pkp") {
+  const isPkrtGrowth = ds.source === "pkrt" && measure === "pertumbuhan";
+  if (ds.source === "pkp" || isPkrtGrowth) {
     const config = { measure, aggregation: agg, method };
     const periods = chartStore.selectedDataset.flatMap((dataset) =>
       regionAxisCodes.value.flatMap((province) => {
         const entry = dataset.regionalData?.[province];
         if (!entry) return [];
         const meta = getPreparedSeriesMeta(entry, config);
-        return meta.periods.filter((_, index) => Number.isFinite(meta.data[index]));
+        return isPkrtGrowth
+          ? meta.periods
+          : meta.periods.filter((_, index) => Number.isFinite(meta.data[index]));
       }),
     );
     return dedupePeriods(periods).map((period) => ({
@@ -1500,33 +1503,13 @@ const getRegionValueForDatasetAtPeriod = (
       baseVal = convertRupiahValue(baseVal, baseUnit, displayUnit) ?? baseVal;
     }
   } else {
-    // Pertumbuhan menggunakan data growth dari dataset regional.
-    const fallbackPeriods = dataset.derivedPeriods?.[aggregation] ?? [];
+    const entry = dataset.regionalData?.[provinceCode];
+    if (!entry) return null;
 
-    const meta = getBackendGrowthMeta(
-      dataset,
-      aggregation,
-      method,
-      fallbackPeriods,
-    );
-
-    const allData = meta?.data ?? [];
-    const metaPeriods = meta?.periods ?? fallbackPeriods;
-
-    if (selectedPeriod) {
-      const idx = metaPeriods.indexOf(selectedPeriod);
-
-      if (idx >= 0 && idx < allData.length) {
-        baseVal =
-          typeof allData[idx] === "number" && isFinite(allData[idx])
-            ? allData[idx]
-            : null;
-      } else {
-        baseVal = lastValidValue(allData);
-      }
-    } else {
-      baseVal = lastValidValue(allData);
-    }
+    const meta = getPreparedSeriesMeta(entry, { measure, aggregation, method });
+    const period = selectedPeriod || allPeriods.at(-1);
+    const value = meta.data[meta.periods.indexOf(period)];
+    baseVal = Number.isFinite(value) ? value : null;
   }
 
   return baseVal === null || !isFinite(baseVal)
