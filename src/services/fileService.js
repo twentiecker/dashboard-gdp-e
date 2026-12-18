@@ -18,8 +18,11 @@ export const getDownloadBlob = (id) => {
   return api.get(`/api/v1/files/download/${id}`, fileTransferOptions);
 };
 
-export const getPreviewBlob = (filename) => {
-  return api.get(`/api/v1/files/view/${encodeURIComponent(filename)}`, fileTransferOptions);
+export const getPreviewBlob = (filename, fileId) => {
+  return api.get(`/api/v1/files/view/${encodeURIComponent(filename)}`, {
+    ...fileTransferOptions,
+    params: { file_id: fileId },
+  });
 };
 
 export const uploadFile = (formData, onProgress) => {

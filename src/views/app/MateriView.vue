@@ -123,7 +123,7 @@ const visible = ref(false);
               ><i
                 v-if="getFileType(slotProps.data.filename) === 'pdf'"
                 class="pi pi-eye cursor-pointer"
-                @click="viewFile(slotProps.data.filename)"
+                @click="viewFile(slotProps.data.filename, slotProps.data.id)"
               ></i>
             </div>
           </template>

@@ -176,6 +176,8 @@ const items = computed(() => {
         { label: "DJSEF", route: "/insight/djsef" },
         { label: "BRI", route: "/insight/bri" },
         { label: "LPS", route: "/insight/lps" },
+        { label: "BKPM", route: "/insight/bkpm" },
+        { label: "CORE", route: "/insight/core" },
         { label: "INDEF", route: "/insight/indef" },
         { label: "Danamon", route: "/insight/danamon" },
         { label: "Mandiri", route: "/insight/mandiri" },
@@ -257,7 +259,7 @@ const items = computed(() => {
   const roleMenus = {
     dnpeng: ["beranda", "monitoring", "insight", "suplemen", "materi"],
 
-    lapres: ["kompilasi", "suplemen", "materiLapres"],
+    lapres: ["insight", "kompilasi", "suplemen", "materiLapres"],
 
     default: [
       "beranda",

@@ -19,6 +19,14 @@ const categoryContent = {
     title: "LPS",
     desc: "Laporan ekonomi yang menyajikan gambaran terkini dan insight perekonomian dari Lembaga LPS.",
   },
+  bkpm: {
+    title: "BKPM",
+    desc: "Laporan ekonomi yang menyajikan gambaran terkini dan insight perekonomian dari Kementerian Investasi dan Hilirisasi/BKPM.",
+  },
+  core: {
+    title: "CORE",
+    desc: "Laporan ekonomi yang menyajikan gambaran terkini dan insight perekonomian dari Lembaga CORE.",
+  },
   indef: {
     title: "INDEF",
     desc: "Laporan ekonomi yang menyajikan gambaran terkini dan insight perekonomian dari Lembaga INDEF.",

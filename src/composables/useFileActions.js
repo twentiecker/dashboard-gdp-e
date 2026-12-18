@@ -35,7 +35,7 @@ export function useFileActions() {
     }
   };
 
-  const viewFile = async (filename) => {
+  const viewFile = async (filename, fileId) => {
     const tab = window.open("about:blank", "_blank");
     if (!tab) {
       notify("Preview gagal", "Izinkan tab baru di browser lalu coba lagi.");
@@ -46,7 +46,7 @@ export function useFileActions() {
     tab.document.body.textContent = "Memuat preview...";
     let url;
     try {
-      const { data } = await getPreviewBlob(filename);
+      const { data } = await getPreviewBlob(filename, fileId);
       if (tab.closed) return;
       url = URL.createObjectURL(data);
       tab.location.replace(url);

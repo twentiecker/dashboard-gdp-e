@@ -39,6 +39,7 @@ const appRoutes = [
             "pi",
             "xm",
             "dnpeng",
+            "lapres",
           ],
           validateCategory: true,
         },
