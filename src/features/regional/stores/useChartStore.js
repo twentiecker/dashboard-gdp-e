@@ -1,4 +1,5 @@
 import { defineStore } from "pinia";
+import { hasRegionalAggregatedIndicators } from "../utils/pdbHelpers";
 
 const MAX_DYNAMIC = 5;
 const MAX_SAVE_SLOT = 2;
@@ -96,7 +97,7 @@ const getSupportedAggregations = (dataset, measure = "nilai") => {
 };
 
 const getPreferredAggregation = (dataset, measure = "nilai") => {
-  if (measure === "pertumbuhan" && dataset?.source === "pkp" && dataset.kodeMeta?.freq === "Q") {
+  if (measure === "pertumbuhan" && hasRegionalAggregatedIndicators(dataset?.source) && dataset.kodeMeta?.freq === "Q") {
     return "quarterly";
   }
 

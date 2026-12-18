@@ -52,6 +52,7 @@ import { useLoadingOverlay } from "./composables/useLoadingOverlay.js";
 import { useDataLoader } from "./composables/useDataLoader.js";
 import { usePdbComponentSeries } from "./composables/usePdbComponentSeries.js";
 import { isLivePdbSource } from "./services/pdbAPI.js";
+import { hasRegionalAggregatedIndicators } from "./utils/pdbHelpers.js";
 import { useFilterLogic } from "./composables/useFilterLogic.js";
 import { useChartLogic } from "./composables/useChartLogic.js";
 import { useMergeAnimation } from "./composables/useMergeAnimation.js";
@@ -372,7 +373,7 @@ watch(
   selectedRegions,
   async () => {
     if (isInitializing.value) return;
-    if (activeMappedSource.value === "pkp") {
+    if (hasRegionalAggregatedIndicators(activeMappedSource.value)) {
       await loadCardsFromMappedSource();
       return;
     }
@@ -563,7 +564,7 @@ const {
   dynamicIndicatorUnitMap,
   cards,
   isLoadingCards,
-  pkpLoadFailed,
+  regionalIndicatorLoadFailed,
   filteredPdbIndicatorOptions,
   globalComponentOptions,
   loadPdbComponentOptions,
@@ -577,7 +578,7 @@ const {
   staticMeasure,
   componentRuleMode,
   selectedProvince,
-  getPkpProvinceMap: () => Object.fromEntries(
+  getRegionalProvinceMap: () => Object.fromEntries(
     regionAxisCodes.value.map((code) => [code, provinceCodeMap.value[code]]),
   ),
   getPdbCatalogRegion: () => Object.values(provinceCodeMap.value).find(Boolean),
@@ -1185,13 +1186,13 @@ const activePdbPeriod = computed(() => {
 const pdbComponentStatus = computed(() =>
   pdbComponentSeries.statusForPeriod(activePdbPeriod.value),
 );
-const canRetryPkp = computed(() =>
-  activeMappedSource.value === "pkp" &&
-  (pkpLoadFailed.value || pdbComponentSeries.failed.value),
+const canRetryRegionalIndicators = computed(() =>
+  hasRegionalAggregatedIndicators(activeMappedSource.value) &&
+  (regionalIndicatorLoadFailed.value || pdbComponentSeries.failed.value),
 );
-const retryPkp = () => {
+const retryRegionalIndicators = () => {
   if (pdbComponentSeries.failed.value) pdbComponentSeries.retry();
-  if (pkpLoadFailed.value) void loadCardsFromMappedSource();
+  if (regionalIndicatorLoadFailed.value) void loadCardsFromMappedSource();
 };
 
 // Helper: format period label for display
@@ -1235,7 +1236,7 @@ const leftPeriodLabels = computed(() => {
     (agg === "monthly" ? "mtom" : agg === "quarterly" ? "qtoq" : "annual");
 
   const isPkrtGrowth = ds.source === "pkrt" && measure === "pertumbuhan";
-  if (ds.source === "pkp" || isPkrtGrowth) {
+  if (hasRegionalAggregatedIndicators(ds.source) || isPkrtGrowth) {
     const config = { measure, aggregation: agg, method };
     const periods = chartStore.selectedDataset.flatMap((dataset) =>
       regionAxisCodes.value.flatMap((province) => {
@@ -1330,7 +1331,7 @@ watch(
       return;
     }
     if (
-      primaryDataset.value?.source === "pkp" &&
+      hasRegionalAggregatedIndicators(primaryDataset.value?.source) &&
       labels.some(({ value }) => value === leftSelectedPeriod.value)
     ) return;
 
@@ -1453,7 +1454,7 @@ const getRegionValueForDatasetAtPeriod = (
     return convertRupiahValue(value, dataset.valueUnitLabel, displayUnit);
   }
 
-  if (dataset.source === "pkp") {
+  if (hasRegionalAggregatedIndicators(dataset.source)) {
     const entry = dataset.regionalData?.[provinceCode];
     if (!entry) return null;
     const meta = getPreparedSeriesMeta(entry, { measure, aggregation, method });
@@ -3176,7 +3177,7 @@ watch(staticMeasure, async () => {
 // merge, tabel) sehingga tidak menyebabkan crash atau chart rusak.
 watch(selectedProvince, async (val, oldVal) => {
   if (val === oldVal) return;
-  if (!staticComponent.value || activeMappedSource.value === "pkp") return;
+  if (!staticComponent.value || hasRegionalAggregatedIndicators(activeMappedSource.value)) return;
 
   await withPageBusy(async () => {
     await ensureRegionalPkrtData();
@@ -3771,15 +3772,15 @@ const rightChartKey = computed(() => {
             {{ pdbComponentStatus }}
           </p>
           <p
-            v-if="activeMappedSource === 'pkp' && (pkpLoadFailed || (!isPageBusy && !isLoadingCards && !leftPeriodLabels.length))"
+            v-if="hasRegionalAggregatedIndicators(activeMappedSource) && (regionalIndicatorLoadFailed || (!isPageBusy && !isLoadingCards && !leftPeriodLabels.length))"
             role="status"
             class="mb-2 text-sm"
           >
-            {{ pkpLoadFailed
-              ? "Data indikator PKP gagal dimuat untuk sebagian atau seluruh wilayah terpilih."
-              : "Data indikator PKP belum tersedia untuk pilihan ini." }}
+            {{ regionalIndicatorLoadFailed
+              ? `Data indikator ${activeMappedSource.toUpperCase()} gagal dimuat untuk sebagian atau seluruh wilayah terpilih.`
+              : `Data indikator ${activeMappedSource.toUpperCase()} belum tersedia untuk pilihan ini.` }}
           </p>
-          <Button v-if="canRetryPkp" label="Coba lagi data PKP" outlined @click="retryPkp" />
+          <Button v-if="canRetryRegionalIndicators" :label="`Coba lagi data ${activeMappedSource.toUpperCase()}`" outlined @click="retryRegionalIndicators" />
 
           <div
             class="charts-shell mt-3 flex items-start gap-3"

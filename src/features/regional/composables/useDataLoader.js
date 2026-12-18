@@ -11,12 +11,12 @@ import {
   // -------------------------------------
 
   // -------------------------------------
-  // pkp
+  // pkp dan pmtb
   // -------------------------------------
-  getRegionalPkpIndicator,
-  buildRegionalDataForIndicatorPkp,
-  fetchRegionalPkpIndicatorOptions,
-  loadPkpRegionalDataBatch,
+  getRegionalAggregatedIndicator,
+  buildRegionalDataForAggregatedIndicator,
+  fetchRegionalAggregatedIndicatorOptions,
+  loadRegionalAggregatedDataBatch,
   // -------------------------------------
 
   // -------------------------------------
@@ -31,6 +31,7 @@ import { mapWithConcurrency } from "../utils/asyncHelpers";
 import { normalizeTextKey } from "../utils/chartHelpers";
 import {
   buildPdbComponentMappings,
+  hasRegionalAggregatedIndicators,
   isAllowedByComponentRule,
 } from "../utils/pdbHelpers";
 import { fetchRegionalPdbComponents, isLivePdbSource } from "../services/pdbAPI";
@@ -41,7 +42,7 @@ export function useDataLoader({
   staticMeasure,
   componentRuleMode,
   selectedProvince,
-  getPkpProvinceMap,
+  getRegionalProvinceMap,
   getPdbCatalogRegion,
 }) {
   // =========================================================
@@ -58,7 +59,7 @@ export function useDataLoader({
   const dynamicIndicatorUnitMap = ref({});
   const cards = ref([]);
   const isLoadingCards = ref(false);
-  const pkpLoadFailed = ref(false);
+  const regionalIndicatorLoadFailed = ref(false);
 
   const dynamicDatasetCache = new Map();
   const staticDatasetCache = new Map();
@@ -251,10 +252,11 @@ export function useDataLoader({
     const requestId = ++cardsRequestId;
     const source = activeMappedSource.value;
     const province = getProvinceKey();
-    const pkpProvinceMap = source === "pkp" ? getPkpProvinceMap() : {};
-    const pkpProvinces = Object.keys(pkpProvinceMap);
+    const hasAggregatedIndicators = hasRegionalAggregatedIndicators(source);
+    const regionalProvinceMap = hasAggregatedIndicators ? getRegionalProvinceMap() : {};
+    const provinces = Object.keys(regionalProvinceMap);
     isLoadingCards.value = true;
-    pkpLoadFailed.value = false;
+    regionalIndicatorLoadFailed.value = false;
 
     try {
       // const isRegional = source === "pkrt" && province !== "indonesia";
@@ -263,7 +265,7 @@ export function useDataLoader({
       // Penentuan mode regional dengan data aktual pkrt dan pkp dulu
       // =========================================================
       const isRegional =
-        ["pkrt", "pkp"].includes(source) && province !== "indonesia";
+        source === "pkrt" && province !== "indonesia";
       // =========================================================
 
       if (!source) {
@@ -274,16 +276,16 @@ export function useDataLoader({
         return;
       }
 
-      if (source === "pkp" && activeSource.value !== source) {
+      if (hasAggregatedIndicators && activeSource.value !== source) {
         cards.value = [];
         chartStore.selectedDataset = [];
       }
       activeSource.value = source;
 
-      if (source === "pkp") {
-        const failedProvinces = await loadPkpRegionalDataBatch(pkpProvinceMap);
+      if (hasAggregatedIndicators) {
+        const failedProvinces = await loadRegionalAggregatedDataBatch(source, regionalProvinceMap);
         if (requestId !== cardsRequestId) return;
-        pkpLoadFailed.value = failedProvinces.length > 0;
+        regionalIndicatorLoadFailed.value = failedProvinces.length > 0;
       }
 
       const indikator =
@@ -291,8 +293,8 @@ export function useDataLoader({
           ? isRegional
             ? fetchRegionalPkrtIndicators(province)
             : fetchNationalPkrtIndicators()
-          : source === "pkp"
-            ? fetchRegionalPkpIndicatorOptions(pkpProvinces)
+          : hasAggregatedIndicators
+            ? fetchRegionalAggregatedIndicatorOptions(source, provinces)
             : await fetchIndicatorsBySource(source);
       if (requestId !== cardsRequestId) return;
       // =========================================================
@@ -330,8 +332,8 @@ export function useDataLoader({
           // =========================================================
           // Conditional untuk mengambil data pkrt dan pkp
           // =========================================================
-          const entryOverride = source === "pkp"
-            ? pkpProvinces.map((code) => getRegionalPkpIndicator(code, item.kode)).find(Boolean)
+          const entryOverride = hasAggregatedIndicators
+            ? provinces.map((code) => getRegionalAggregatedIndicator(source, code, item.kode)).find(Boolean)
             : isRegional ? getRegionalPkrtIndicator(province, item.kode) : null;
 
           const nationalEntry =
@@ -358,10 +360,10 @@ export function useDataLoader({
           };
         }
 
-        if (dataset.source === "pkp") {
+        if (hasAggregatedIndicators) {
           return {
             ...dataset,
-            regionalData: buildRegionalDataForIndicatorPkp(dataset.apiCode),
+            regionalData: buildRegionalDataForAggregatedIndicator(source, dataset.apiCode),
           };
         }
 
@@ -475,7 +477,7 @@ export function useDataLoader({
   const resetAllDataState = () => {
     cardsRequestId++;
     isLoadingCards.value = false;
-    pkpLoadFailed.value = false;
+    regionalIndicatorLoadFailed.value = false;
     activeStaticDatasetRef.value = null;
     cards.value = [];
     activeSource.value = "";
@@ -492,7 +494,7 @@ export function useDataLoader({
     dynamicIndicatorUnitMap,
     cards,
     isLoadingCards,
-    pkpLoadFailed,
+    regionalIndicatorLoadFailed,
     filteredPdbIndicatorOptions,
     globalComponentOptions,
 

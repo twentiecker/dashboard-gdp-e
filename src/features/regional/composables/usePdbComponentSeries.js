@@ -3,6 +3,7 @@ import { fetchPdbComponentSeries, isLivePdbSource } from "../services/pdbAPI";
 import { retryRegionalRequest } from "../services/retryRegionalRequest";
 import { mapWithConcurrency } from "../utils/asyncHelpers";
 import { dedupePeriods } from "../utils/chartHelpers";
+import { hasRegionalAggregatedIndicators } from "../utils/pdbHelpers";
 
 export function usePdbComponentSeries({
   activeMappedSource,
@@ -56,7 +57,7 @@ export function usePdbComponentSeries({
           kodeWilayah,
           signal: controller.signal,
         });
-        const points = await (source === "pkp"
+        const points = await (hasRegionalAggregatedIndicators(source)
           ? retryRegionalRequest(fetchSeries, controller.signal)
           : fetchSeries());
         if (points.size) cache.set(cacheKey, points);

@@ -38,6 +38,9 @@ export const shortenComponentLabel = (text = "") => {
   return getComponentAcronym(text);
 };
 
+export const hasRegionalAggregatedIndicators = (source) =>
+  source === "pkp" || source === "pmtb";
+
 export const formatComponentOptionLabel = (item) => {
   const deskripsi = String(item?.deskripsi ?? "").trim();
   const marker = extractLeadingMarker(deskripsi);

@@ -1,13 +1,15 @@
 import api from "../../../services/api";
 import { mapWithConcurrency } from "../utils/asyncHelpers";
 import { retryRegionalRequest } from "./retryRegionalRequest";
+import { hasRegionalAggregatedIndicators } from "../utils/pdbHelpers";
 
 // =========================================================
 // Membuat variabel untuk cache
 // =========================================================
 let REGIONAL_PKRT_DATA = {};
-let REGIONAL_PKP_DATA = {};
-const pendingPkpProvinces = new Map();
+const REGIONAL_PKP_DATA = {};
+const aggregatedRegionalData = { pkp: REGIONAL_PKP_DATA, pmtb: {} };
+const pendingRegionalRequests = new Map();
 
 // =========================================================
 // Layer pertama: komunikasi dengan backend
@@ -22,15 +24,15 @@ export const getAggregatedData = async (kodeWilayah) => {
   return response.data;
 };
 
-export const getAggregatedPkpData = async (kodeWilayah) => {
-  const response = await api.get("/api/v1/pkp/aggregated", {
+const fetchRegionalAggregatedData = async (source, kodeWilayah) => {
+  const { data } = await api.get(`/api/v1/${source}/aggregated`, {
     params: {
       kode_wilayah: kodeWilayah,
     },
     timeout: 15000,
   });
 
-  return response.data;
+  return data?.data ?? {};
 };
 
 // =========================================================
@@ -38,12 +40,6 @@ export const getAggregatedPkpData = async (kodeWilayah) => {
 // =========================================================
 const getAggregatedPkrtData = async (kodeWilayah) => {
   const response = await getAggregatedData(kodeWilayah);
-
-  return response?.data ?? {};
-};
-
-const getAggregatedPkpDataPayload = async (kodeWilayah) => {
-  const response = await getAggregatedPkpData(kodeWilayah);
 
   return response?.data ?? {};
 };
@@ -57,9 +53,9 @@ const normalizePkrtAggregatedData = (data = {}) => {
   );
 };
 
-const normalizePkpAggregatedData = (data = {}) => {
+const normalizeRegionalAggregatedData = (source, data = {}) => {
   return Object.fromEntries(
-    Object.entries(data).map(([kode, entry]) => [`pkp::${kode}`, entry]),
+    Object.entries(data).map(([kode, entry]) => [`${source}::${kode}`, entry]),
   );
 };
 
@@ -113,12 +109,6 @@ export const getPkrtAggregatedData = async (kodeWilayah) => {
   return normalizePkrtAggregatedData(data);
 };
 
-export const getPkpAggregatedData = async (kodeWilayah) => {
-  const data = await getAggregatedPkpDataPayload(kodeWilayah);
-
-  return normalizePkpAggregatedData(data);
-};
-
 // =========================================================
 // Debug data from getPkrtAggregatedData
 // =========================================================
@@ -131,16 +121,6 @@ export const getPkpAggregatedData = async (kodeWilayah) => {
 // =========================================================
 export const loadPkrtRegionalData = async (provinceCode, kodeWilayah) => {
   const data = await getPkrtAggregatedData(kodeWilayah);
-
-  return {
-    provinceCode,
-    kodeWilayah,
-    data,
-  };
-};
-
-export const loadPkpRegionalData = async (provinceCode, kodeWilayah) => {
-  const data = await getPkpAggregatedData(kodeWilayah);
 
   return {
     provinceCode,
@@ -210,31 +190,33 @@ export const loadPkrtRegionalDataBatch = async (provinceCodeMap) => {
 //   return REGIONAL_PKRT_DATA;
 // };
 
-export const loadPkpRegionalDataBatch = async (provinceCodeMap) => {
+export const loadRegionalAggregatedDataBatch = async (source, provinceCodeMap) => {
+  const cache = aggregatedRegionalData[source];
   const entries = Object.entries(provinceCodeMap).filter(
-    ([provinceCode, kodeWilayah]) => kodeWilayah && !Object.hasOwn(REGIONAL_PKP_DATA, provinceCode),
+    ([provinceCode, kodeWilayah]) => kodeWilayah && !Object.hasOwn(cache, provinceCode),
   );
 
   const failures = await mapWithConcurrency(entries, async ([provinceCode, kodeWilayah]) => {
-    if (Object.hasOwn(REGIONAL_PKP_DATA, provinceCode)) return null;
-    if (!pendingPkpProvinces.has(provinceCode)) {
-      const request = retryRegionalRequest(() => loadPkpRegionalData(provinceCode, kodeWilayah))
-        .then(({ data }) => {
-          REGIONAL_PKP_DATA[provinceCode] = data;
+    if (Object.hasOwn(cache, provinceCode)) return null;
+    const requestKey = `${source}:${provinceCode}`;
+    if (!pendingRegionalRequests.has(requestKey)) {
+      const request = retryRegionalRequest(() => fetchRegionalAggregatedData(source, kodeWilayah))
+        .then((data) => {
+          cache[provinceCode] = normalizeRegionalAggregatedData(source, data);
           return null;
         })
         .catch((error) => {
           if (error.response?.status === 404) {
-            REGIONAL_PKP_DATA[provinceCode] = {};
+            cache[provinceCode] = {};
             return null;
           }
-          console.error("Gagal memuat indikator PKP", provinceCode, error.message);
+          console.error("Gagal memuat indikator Regional", source, provinceCode, error.message);
           return provinceCode;
         })
-        .finally(() => pendingPkpProvinces.delete(provinceCode));
-      pendingPkpProvinces.set(provinceCode, request);
+        .finally(() => pendingRegionalRequests.delete(requestKey));
+      pendingRegionalRequests.set(requestKey, request);
     }
-    return pendingPkpProvinces.get(provinceCode);
+    return pendingRegionalRequests.get(requestKey);
   });
 
   return failures.filter(Boolean);
@@ -302,16 +284,17 @@ export const getAllRegionalPkrtIndicators = () => {
   return indicators;
 };
 
-export const getAllRegionalPkpIndicators = () => {
+const getAllRegionalAggregatedIndicators = (source) => {
+  const prefix = `${source}::`;
   const indicators = {};
 
-  Object.entries(REGIONAL_PKP_DATA).forEach(([provinceCode, provinceData]) => {
+  Object.entries(aggregatedRegionalData[source]).forEach(([provinceCode, provinceData]) => {
     Object.entries(provinceData ?? {}).forEach(([key, entry]) => {
-      if (!key.startsWith("pkp::") || !entry) {
+      if (!key.startsWith(prefix) || !entry) {
         return;
       }
 
-      const kode = key.replace("pkp::", "");
+      const kode = key.slice(prefix.length);
 
       if (!indicators[kode]) {
         indicators[kode] = {};
@@ -323,6 +306,8 @@ export const getAllRegionalPkpIndicators = () => {
 
   return indicators;
 };
+
+export const getAllRegionalPkpIndicators = () => getAllRegionalAggregatedIndicators("pkp");
 
 export const buildNationalPkrtIndicatorDataset = (kode) => {
   const normalizedKode = String(kode ?? "").trim();
@@ -427,13 +412,11 @@ export const getRegionalPkrtIndicator = (provinceCode, kode) => {
   return provinceData[`pkrt::${kode}`] ?? null;
 };
 
-export const getRegionalPkpIndicator = (provinceCode, kode) => {
-  const provinceData = REGIONAL_PKP_DATA[provinceCode];
+export const getRegionalAggregatedIndicator = (source, provinceCode, kode) =>
+  aggregatedRegionalData[source][provinceCode]?.[`${source}::${kode}`] ?? null;
 
-  if (!provinceData) return null;
-
-  return provinceData[`pkp::${kode}`] ?? null;
-};
+export const getRegionalPkpIndicator = (provinceCode, kode) =>
+  getRegionalAggregatedIndicator("pkp", provinceCode, kode);
 
 export const getRegionalPkrtIndicatorByAllProvinces = (kode) => {
   const normalizedKode = String(kode ?? "").trim();
@@ -451,15 +434,15 @@ export const getRegionalPkrtIndicatorByAllProvinces = (kode) => {
   );
 };
 
-export const getRegionalPkpIndicatorByAllProvinces = (kode) => {
+const getRegionalAggregatedIndicatorByAllProvinces = (source, kode) => {
   const normalizedKode = String(kode ?? "").trim();
 
   if (!normalizedKode) return {};
 
   return Object.fromEntries(
-    Object.entries(REGIONAL_PKP_DATA)
+    Object.entries(aggregatedRegionalData[source])
       .map(([provinceCode, provinceData]) => {
-        const entry = provinceData?.[`pkp::${normalizedKode}`] ?? null;
+        const entry = provinceData?.[`${source}::${normalizedKode}`] ?? null;
 
         return [provinceCode, entry];
       })
@@ -488,8 +471,8 @@ export const buildRegionalDataForIndicator = (kode) => {
   );
 };
 
-export const buildRegionalDataForIndicatorPkp = (kode) => {
-  const indicatorMap = getRegionalPkpIndicatorByAllProvinces(kode);
+export const buildRegionalDataForAggregatedIndicator = (source, kode) => {
+  const indicatorMap = getRegionalAggregatedIndicatorByAllProvinces(source, kode);
 
   // =========================================================
   // Debug data before enrichedDatasets
@@ -573,8 +556,8 @@ export const fetchNationalPkrtIndicators = () => {
     .filter(Boolean);
 };
 
-export const fetchRegionalPkpIndicatorOptions = (provinces) => {
-  const allIndicators = getAllRegionalPkpIndicators();
+export const fetchRegionalAggregatedIndicatorOptions = (source, provinces) => {
+  const allIndicators = getAllRegionalAggregatedIndicators(source);
 
   return Object.values(allIndicators)
     .map((provinceMap) => {
@@ -585,7 +568,7 @@ export const fetchRegionalPkpIndicatorOptions = (provinces) => {
       }
 
       return {
-        source: "pkp",
+        source,
         kode: String(firstEntry.indikator.kode),
         deskripsi: String(firstEntry.indikator.deskripsi),
         apiFreqPrefix: String(firstEntry.indikator.kode)
@@ -18387,11 +18370,11 @@ export const buildDynamicDatasetFromApi = async ({
   const baseEntry =
     entryOverride ??
     Object.values(nationalEntry?.provinces ?? {})[0] ??
-    (sourceKey === "pkp" ? null : getDummyEntry(sourceKey, kode));
+    (hasRegionalAggregatedIndicators(sourceKey) ? null : getDummyEntry(sourceKey, kode));
 
   if (!baseEntry) return null;
 
-  const entry = entryOverride || sourceKey === "pkp"
+  const entry = entryOverride || hasRegionalAggregatedIndicators(sourceKey)
     ? baseEntry
     : getScaledEntry(baseEntry, province, kode);
 

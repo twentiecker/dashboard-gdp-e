@@ -3,6 +3,7 @@ import api from "@/services/api";
 const componentGroups = [
   { source: "pkrt", kode: 10000, shortLabel: "PKRT", deskripsi: "Pengeluaran Konsumsi Rumah Tangga" },
   { source: "pkp", kode: 30000, shortLabel: "PKP", deskripsi: "Pengeluaran Konsumsi Pemerintah" },
+  { source: "pmtb", kode: 40000, shortLabel: "PMTB", deskripsi: "Pembentukan Modal Tetap Bruto" },
 ];
 
 export const isLivePdbSource = (source) =>
