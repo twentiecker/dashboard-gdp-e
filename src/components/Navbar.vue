@@ -246,6 +246,21 @@ const items = computed(() => {
       ],
     },
 
+    dataNasionalDnpeng: {
+      label: "Nasional",
+      icon: "pi pi-server",
+      items: [
+        {
+          label: "Monitoring",
+          command: () => router.push({ name: "Monitoring" }),
+        },
+        {
+          label: "Suplemen",
+          command: () => router.push({ name: "Suplemen" }),
+        },
+      ],
+    },
+
     materiLapres: {
       label: "Materi",
       icon: "pi pi-book",
@@ -257,7 +272,7 @@ const items = computed(() => {
   // ROLE CONFIG
   // =========================
   const roleMenus = {
-    dnpeng: ["beranda", "monitoring", "insight", "suplemen", "materi"],
+    dnpeng: ["beranda", "insight", "dataNasionalDnpeng", "materi"],
 
     lapres: ["insight", "kompilasi", "suplemen", "materiLapres"],
 
