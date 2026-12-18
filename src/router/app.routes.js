@@ -241,6 +241,24 @@ const appRoutes = [
         },
       },
       {
+        path: "regional",
+        name: "Regional",
+        component: () => import("@/features/regional/RegionalView.vue"),
+        meta: {
+          roles: [
+            "admin",
+            "direktur",
+            "konsolidator",
+            "pkrt",
+            "pklnprt",
+            "pkp",
+            "pmtb",
+            "pi",
+            "xm",
+          ],
+        },
+      },
+      {
         path: "change-password",
         name: "ChangePassword",
         component: () => import("@/views/auth/ChangePasswordView.vue"),

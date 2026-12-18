@@ -195,6 +195,15 @@ const items = computed(() => {
       ],
     },
 
+    dataRegional: {
+      label: "Regional",
+      icon: "pi pi-database",
+      items: [
+        { label: "Data", route: "/data" },
+        { label: "Dashboard", route: "/regional" },
+      ],
+    },
+
     dataIndikator: {
       label: "Data & Indikator",
       icon: "pi pi-database",
@@ -255,6 +264,7 @@ const items = computed(() => {
       "monitoring",
       "insight",
       "dataNasional",
+      "dataRegional",
       "dataIndikator",
       "kompilasi",
       "suplemen",
