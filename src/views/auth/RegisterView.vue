@@ -5,9 +5,11 @@ import { useToast } from "primevue/usetoast";
 import { z } from "zod";
 import { useRouter } from "vue-router";
 import { register } from "@/services/authService";
+import { newPasswordSchema } from "@/utils/passwordValidation";
 
 const toast = useToast();
 const router = useRouter();
+const passwordError = ref("");
 
 const initialValues = ref({
   name: "",
@@ -36,19 +38,7 @@ const resolver = ref(
         .string()
         .min(1, { message: "Email is required." })
         .email({ message: "Invalid email address." }),
-      password: z
-        .string()
-        .min(3, { message: "Minimum 3 characters." })
-        .max(8, { message: "Maximum 8 characters." })
-        .refine((value) => /[a-z]/.test(value), {
-          message: "Must have a lowercase letter.",
-        })
-        .refine((value) => /[A-Z]/.test(value), {
-          message: "Must have an uppercase letter.",
-        })
-        .refine((value) => /\d/.test(value), {
-          message: "Must have a number.",
-        }),
+      password: newPasswordSchema,
       role: z.union([
         z.object({
           code: z.string().min(1, "Role is required."),
@@ -60,6 +50,7 @@ const resolver = ref(
 );
 
 const onFormSubmit = async ({ valid, values }) => {
+  passwordError.value = "";
   if (!valid) return;
 
   try {
@@ -82,12 +73,21 @@ const onFormSubmit = async ({ valid, values }) => {
     // optional: redirect
     router.push({ name: "ManageUser" });
   } catch (err) {
-    console.error(err);
+    const { status, data } = err.response ?? {};
+    if (status === 422 && Array.isArray(data?.errors)) {
+      const issue = data.errors.find(({ field }) => field === "password");
+      if (issue?.message) {
+        passwordError.value = issue.message;
+        return;
+      }
+    }
 
     toast.add({
       severity: "error",
       summary: "Registration failed",
-      detail: err.response?.data?.detail || "Terjadi kesalahan saat register",
+      detail: typeof data?.detail === "string"
+        ? data.detail
+        : "Terjadi kesalahan saat register",
       life: 3000,
     });
   }
@@ -140,7 +140,11 @@ const onFormSubmit = async ({ valid, values }) => {
               :feedback="false"
               toggleMask
               fluid
+              @update:model-value="passwordError = ''"
             />
+            <Message v-if="passwordError" severity="error" size="small" variant="simple" role="alert">
+              {{ passwordError }}
+            </Message>
             <template v-if="$form.password?.invalid">
               <Message
                 v-for="(error, index) of $form.password.errors"

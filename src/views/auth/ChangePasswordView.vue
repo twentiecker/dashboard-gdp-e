@@ -6,6 +6,7 @@ import { z } from "zod";
 import { useRouter } from "vue-router";
 import { useChangePassword } from "@/composables/useChangePassword";
 import { useAuthStore } from "@/stores/auth";
+import { newPasswordSchema } from "@/utils/passwordValidation";
 
 const { loading, submitChangePassword } = useChangePassword();
 const auth = useAuthStore();
@@ -26,13 +27,7 @@ const completed = ref(false);
 const resolver = zodResolver(
   z.object({
     oldPassword: z.string().min(1, "Password lama wajib diisi."),
-    newPassword: z.string().superRefine((value, ctx) => {
-      if (/^[\p{White_Space}\u001c-\u001f]*$/u.test(value)) {
-        ctx.addIssue({ code: "custom", message: "Password baru wajib diisi dan tidak boleh hanya berisi whitespace." });
-      } else if ([...value].length < 5) {
-        ctx.addIssue({ code: "custom", message: "Password baru minimal 5 karakter." });
-      }
-    }),
+    newPassword: newPasswordSchema,
     confirmPassword: z.string().min(1, "Konfirmasi password wajib diisi."),
   }).superRefine(({ oldPassword, newPassword, confirmPassword }, ctx) => {
     if (newPassword && oldPassword === newPassword) {
