@@ -109,7 +109,15 @@ const onFormSubmit = async ({ valid, values }) => {
       </div>
       <div class="flex flex-col gap-4">
         <div class="flex flex-col gap-1">
-          <InputText name="username" type="text" placeholder="Username" fluid />
+          <label for="username" class="font-semibold">Username</label>
+          <InputText
+            id="username"
+            name="username"
+            type="text"
+            autocomplete="username"
+            placeholder="Username"
+            fluid
+          />
           <Message
             v-if="$form.username?.invalid"
             severity="error"
@@ -119,10 +127,12 @@ const onFormSubmit = async ({ valid, values }) => {
           >
         </div>
         <div class="flex flex-col gap-1">
+          <label for="password" class="font-semibold">Password</label>
           <Password
             :feedback="false"
+            inputId="password"
             name="password"
-            type="text"
+            :inputProps="{ autocomplete: 'current-password' }"
             placeholder="Password"
             toggleMask
             fluid
