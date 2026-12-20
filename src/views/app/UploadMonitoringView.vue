@@ -18,7 +18,6 @@ const maxFileSize = 10 * 1024 * 1024;
 const fileUploadRef = ref(null);
 const uploadKey = ref(0);
 const loading = ref(false);
-const uploadedBy = ref(auth.user.email);
 
 /**
  * reset uploader total
@@ -87,7 +86,6 @@ const upload = async (event) => {
     loading.value = true;
     const res = await uploadMonitoringExcel({
       file,
-      uploaded_by: uploadedBy.value,
       onProgress: (percent) => {
         progress.value = percent;
       },
@@ -127,13 +125,12 @@ const upload = async (event) => {
           <h1>Upload Monitoring</h1>
         </div>
 
-        <!-- Input Uploaded By -->
         <div class="flex flex-col gap-2">
-          <label class="font-semibold">Uploaded By</label>
+          <label for="monitoring-uploader" class="font-semibold">Uploaded By</label>
           <InputText
+            id="monitoring-uploader"
             disabled
-            v-model="uploadedBy"
-            placeholder="Masukkan nama uploader"
+            :model-value="auth.user?.email"
             class="w-full"
           />
         </div>

@@ -6,26 +6,17 @@ import api from "@/services/api";
  * contoh:
  * const file = files[0]
  *
- * uploadMonitoringExcel({
- *   file,
- *   uploaded_by: "Lukman"
- * })
+ * uploadMonitoringExcel({ file })
  *
  * hasil request:
  * POST /api/v1/monitoring/upload
  * body: form-data
  * - file
- * - uploaded_by
  */
-export const uploadMonitoringExcel = async ({
-  file,
-  uploaded_by,
-  onProgress,
-}) => {
+export const uploadMonitoringExcel = async ({ file, onProgress }) => {
   const formData = new FormData();
 
   formData.append("file", file);
-  formData.append("uploaded_by", uploaded_by);
 
   const { data } = await api.post("/api/v1/monitoring/upload", formData, {
     headers: {
