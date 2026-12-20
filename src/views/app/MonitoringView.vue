@@ -424,7 +424,9 @@ const setChartOptionsBottom = () => {
         font: {
           size: 10,
         },
-        formatter: (value) => formatPercent(value),
+        formatter: (value) => {
+          return value === 0 ? "" : formatPercent(value);
+        },
       },
     },
     scales: {
@@ -632,9 +634,11 @@ watch(
         </div>
         <div class="flex flex-col">
           <div class="flex items-center gap-4">
-            <div class="bg-[#ffbd59] px-3 py-1 w-32 rounded">
+            <div class="bg-[#ffbd59] px-3 py-1 w-36 rounded">
               <p class="font-semibold">Eksternal</p>
-              <h1>{{ persenEksternal }}</h1>
+              <div class="flex w-full justify-end">
+                <h1>{{ persenEksternal }}</h1>
+              </div>
             </div>
             <Arrow />
             <div>
@@ -647,9 +651,11 @@ watch(
             </div>
           </div>
           <div class="flex items-center gap-4">
-            <div class="bg-[#ffbd59] px-3 py-1 w-32 rounded">
+            <div class="bg-[#ffbd59] px-3 py-1 w-36 rounded">
               <p class="font-semibold">Internal</p>
-              <h1>{{ persenInternal }}</h1>
+              <div class="flex w-full justify-end">
+                <h1>{{ persenInternal }}</h1>
+              </div>
             </div>
             <Arrow />
             <div>
