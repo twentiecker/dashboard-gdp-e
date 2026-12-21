@@ -161,12 +161,6 @@ const items = computed(() => {
       command: () => router.push({ name: "Home" }),
     },
 
-    monitoring: {
-      label: "Monitoring",
-      icon: "pi pi-desktop",
-      command: () => router.push({ name: "Monitoring" }),
-    },
-
     insight: {
       label: "Insight Ekonomi",
       icon: "pi pi-chart-line",
@@ -208,7 +202,28 @@ const items = computed(() => {
       label: "Nasional",
       icon: "pi pi-server",
       items: [
+        {
+          label: "Monitoring",
+          command: () => router.push({ name: "Monitoring" }),
+        },
+        { label: "Data", route: "/data" },
+        {
+          label: "Lembar Kerja",
+          url: "https://license365bps-my.sharepoint.com/",
+          target: "_blank",
+        },
         { label: "Dashboard", route: "/nasional" },
+        {
+          label: "Kompilasi Angka",
+          items: [
+            { label: "PDB Pengeluaran", route: "/kompilasi/pengeluaran" },
+            { label: "PDB Produksi", route: "/kompilasi/produksi" },
+          ],
+        },
+        {
+          label: "Suplemen",
+          command: () => router.push({ name: "Suplemen" }),
+        },
       ],
     },
 
@@ -219,34 +234,6 @@ const items = computed(() => {
         { label: "Data", route: "/data" },
         { label: "Dashboard", route: "/regional" },
       ],
-    },
-
-    dataIndikator: {
-      label: "Data & Indikator",
-      icon: "pi pi-database",
-      items: [
-        { label: "Data", route: "/data" },
-        {
-          label: "Lembar Kerja",
-          url: "https://license365bps-my.sharepoint.com/",
-          target: "_blank",
-        },
-      ],
-    },
-
-    kompilasi: {
-      label: "Kompilasi Angka",
-      icon: "pi pi-calculator",
-      items: [
-        { label: "PDB Pengeluaran", route: "/kompilasi/pengeluaran" },
-        { label: "PDB Produksi", route: "/kompilasi/produksi" },
-      ],
-    },
-
-    suplemen: {
-      label: "Suplemen",
-      icon: "pi pi-paperclip",
-      command: () => router.push({ name: "Suplemen" }),
     },
 
     materi: {
@@ -276,6 +263,24 @@ const items = computed(() => {
       ],
     },
 
+    dataNasioanalLapres: {
+      label: "Nasional",
+      icon: "pi pi-server",
+      items: [
+        {
+          label: "Kompilasi Angka",
+          items: [
+            { label: "PDB Pengeluaran", route: "/kompilasi/pengeluaran" },
+            { label: "PDB Produksi", route: "/kompilasi/produksi" },
+          ],
+        },
+        {
+          label: "Suplemen",
+          command: () => router.push({ name: "Suplemen" }),
+        },
+      ],
+    },
+
     materiLapres: {
       label: "Materi",
       icon: "pi pi-book",
@@ -289,19 +294,9 @@ const items = computed(() => {
   const roleMenus = {
     dnpeng: ["beranda", "insight", "dataNasionalDnpeng", "materi"],
 
-    lapres: ["insight", "kompilasi", "suplemen", "materiLapres"],
+    lapres: ["insight", "dataNasioanalLapres", "materiLapres"],
 
-    default: [
-      "beranda",
-      "monitoring",
-      "insight",
-      "dataNasional",
-      "dataRegional",
-      "dataIndikator",
-      "kompilasi",
-      "suplemen",
-      "materi",
-    ],
+    default: ["beranda", "insight", "dataNasional", "dataRegional", "materi"],
   };
 
   const selectedMenus = roleMenus[role] || roleMenus.default;
