@@ -172,20 +172,35 @@ const items = computed(() => {
       icon: "pi pi-chart-line",
       items: [
         { label: "Lembaga Internasional", route: "/insight/intl" },
-        { label: "BCA", route: "/insight/bca" },
-        { label: "DJSEF", route: "/insight/djsef" },
-        { label: "BRI", route: "/insight/bri" },
-        { label: "LPS", route: "/insight/lps" },
-        { label: "BKPM", route: "/insight/bkpm" },
-        { label: "CORE", route: "/insight/core" },
-        { label: "INDEF", route: "/insight/indef" },
-        { label: "Danamon", route: "/insight/danamon" },
-        { label: "Mandiri", route: "/insight/mandiri" },
-        { label: "Pefindo", route: "/insight/pefindo" },
-        { label: "Kemenko", route: "/insight/kemenko" },
-        { label: "Kemenkeu", route: "/insight/kemenkeu" },
-        { label: "Bank Indonesia", route: "/insight/bi" },
-        { label: "Samuel Sekuritas Indonesia", route: "/insight/samuel" },
+        {
+          label: "Bank",
+          items: [
+            { label: "BCA", route: "/insight/bca" },
+            { label: "BRI", route: "/insight/bri" },
+            { label: "Mandiri", route: "/insight/mandiri" },
+            { label: "Danamon", route: "/insight/danamon" },
+            { label: "Bank Indonesia", route: "/insight/bi" },
+          ],
+        },
+        {
+          label: "Lembaga",
+          items: [
+            { label: "LPS", route: "/insight/lps" },
+            { label: "CORE", route: "/insight/core" },
+            { label: "INDEF", route: "/insight/indef" },
+            { label: "Pefindo", route: "/insight/pefindo" },
+            { label: "Samuel Sekuritas Indonesia", route: "/insight/samuel" },
+          ],
+        },
+        {
+          label: "Pemerintah",
+          items: [
+            { label: "BKPM", route: "/insight/bkpm" },
+            { label: "DJSEF", route: "/insight/djsef" },
+            { label: "Kemenko", route: "/insight/kemenko" },
+            { label: "Kemenkeu", route: "/insight/kemenkeu" },
+          ],
+        },
       ],
     },
 
@@ -535,7 +550,7 @@ const toggle = (event) => {
       <template #start>
         <Image src="/logo-title.png" alt="Logo" width="90" class="mx-2" />
       </template>
-      <template #item="{ item, props, hasSubmenu }">
+      <template #item="{ item, props, hasSubmenu, root }">
         <router-link
           v-if="item.route"
           v-slot="{ href, navigate }"
@@ -556,7 +571,13 @@ const toggle = (event) => {
         >
           <span :class="item.icon" />
           <span>{{ item.label }}</span>
-          <span v-if="hasSubmenu" class="pi pi-fw pi-angle-down" />
+          <span
+            v-if="hasSubmenu"
+            :class="[
+              root ? 'pi pi-fw pi-angle-down' : 'pi pi-fw pi-angle-right',
+              'ml-auto',
+            ]"
+          />
         </a>
       </template>
       <template #end>
