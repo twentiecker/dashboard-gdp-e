@@ -1,43 +1,43 @@
 const categoryRole = {
   konsolidator: {
     title: "Konsolidator",
-    desc: "Laporan ekonomi yang menyajikan gambaran terkini dan insight perekonomian dari ekonom Bank BCA.",
+    desc: "Konsolidasi Neraca Pengeluaran.",
   },
   direktur: {
     title: "Direktur",
-    desc: "Laporan ekonomi yang menyajikan gambaran terkini dan insight perekonomian dari Direktorat Jenderal Strategi Ekonomi dan Fiskal (DJSEF).",
+    desc: "Direktur Neraca Pengeluaran.",
   },
   pkrt: {
     title: "PKRT",
-    desc: "Laporan ekonomi yang menyajikan gambaran terkini dan insight perekonomian dari ekonom Bank BRI.",
+    desc: "Komponen PKRT.",
   },
   pmtb: {
     title: "PMTB",
-    desc: "Laporan ekonomi yang menyajikan gambaran terkini dan insight perekonomian dari Lembaga LPS.",
+    desc: "Komponen PMTB.",
   },
   pi: {
     title: "PI",
-    desc: "Laporan ekonomi yang menyajikan gambaran terkini dan insight perekonomian dari Lembaga INDEF.",
+    desc: "Komponen PI.",
   },
   xm: {
     title: "XM",
-    desc: "Laporan ekonomi yang menyajikan gambaran terkini dan insight perekonomian dari ekonom Bank Danamon.",
+    desc: "Komponen Ekspor Impor.",
   },
   pklnprt: {
     title: "PKLNPRT",
-    desc: "Laporan ekonomi yang menyajikan gambaran terkini dan insight perekonomian dari ekonom Bank Mandiri.",
+    desc: "Komponen PKLNPRT.",
   },
   pkp: {
     title: "PKP",
-    desc: "Laporan ekonomi yang menyajikan gambaran terkini dan insight perekonomian dari Lembaga Pefindo (PT. Pemeringkat Efek Indonesia).",
+    desc: "Komponen PKP.",
   },
   dnpeng: {
     title: "DNPeng",
-    desc: "Laporan ekonomi yang menyajikan gambaran terkini, kinerja fiskal, dan arah kebijakan pemerintah.",
+    desc: "Direktorat Neraca Pengeluaran.",
   },
   lapres: {
     title: "Lapres",
-    desc: "Laporan ekonomi yang menyajikan gambaran terkini, kinerja fiskal, dan arah kebijakan pemerintah.",
+    desc: "Laporan Presiden.",
   },
   dnp: {
     title: "DNP",
