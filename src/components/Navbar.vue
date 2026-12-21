@@ -301,6 +301,7 @@ const items = computed(() => {
 
     lapres: ["insight", "dataNasioanalLapres", "materiLapres"],
 
+    dnp: ["materiLapres"],
     default: ["beranda", "insight", "dataNasional", "dataRegional", "materi"],
   };
 
