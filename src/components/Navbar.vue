@@ -209,7 +209,7 @@ const items = computed(() => {
         { label: "Data", route: "/data" },
         {
           label: "Lembar Kerja",
-          url: "https://license365bps-my.sharepoint.com/",
+          url: "https://license365bps-my.sharepoint.com/:x:/g/personal/nhagustina_license365bps_onmicrosoft_com/IQDW5BuHdwLfRbBrsFz10KCaARPuGWByW6mXAOLzkxo8rZ8?e=Ab2g0E",
           target: "_blank",
         },
         { label: "Dashboard", route: "/nasional" },
@@ -267,6 +267,11 @@ const items = computed(() => {
       label: "Nasional",
       icon: "pi pi-server",
       items: [
+        {
+          label: "Lembar Kerja",
+          url: "https://license365bps-my.sharepoint.com/:x:/g/personal/nhagustina_license365bps_onmicrosoft_com/IQDW5BuHdwLfRbBrsFz10KCaARPuGWByW6mXAOLzkxo8rZ8?e=Ab2g0E",
+          target: "_blank",
+        },
         {
           label: "Kompilasi Angka",
           items: [
