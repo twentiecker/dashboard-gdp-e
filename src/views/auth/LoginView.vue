@@ -2,6 +2,7 @@
 import { ref } from "vue";
 import { useToast } from "primevue/usetoast";
 import { useRouter } from "vue-router";
+import { z } from "zod";
 import { useAuthStore } from "@/stores/auth";
 
 const auth = useAuthStore();
@@ -15,6 +16,7 @@ const initialValues = ref({
   username: "",
   password: "",
 });
+const emailSchema = z.string().email();
 
 const resolver = ({ values }) => {
   const errors = { username: [], password: [] };
@@ -22,14 +24,12 @@ const resolver = ({ values }) => {
   if (!values.username) {
     errors.username.push({
       type: "required",
-      message: "Username is required.",
+      message: "Email is required.",
     });
-  }
-
-  if (values.username?.length < 3) {
+  } else if (!emailSchema.safeParse(values.username).success) {
     errors.username.push({
-      type: "minimum",
-      message: "Username must be at least 3 characters long.",
+      type: "email",
+      message: "Invalid email address.",
     });
   }
 
@@ -37,13 +37,6 @@ const resolver = ({ values }) => {
     errors.password.push({
       type: "required",
       message: "Password is required.",
-    });
-  }
-
-  if (values.password?.length < 5) {
-    errors.password.push({
-      type: "minimum",
-      message: "Password must be at least 6 characters long.",
     });
   }
 
