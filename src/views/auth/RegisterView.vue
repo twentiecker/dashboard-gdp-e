@@ -27,6 +27,7 @@ const roles = ref([
   { name: "PI", code: "pi" },
   { name: "XM", code: "xm" },
   { name: "DNPeng", code: "dnpeng" },
+  { name: "DNP (Direktorat Neraca Produksi)", code: "dnp" },
   { name: "Lapres", code: "lapres" },
 ]);
 
