@@ -105,7 +105,7 @@ const onFormSubmit = async ({ valid, values }) => {
         :initialValues
         :resolver
         @submit="onFormSubmit"
-        class="flex flex-col gap-10 w-full sm:w-56"
+        class="flex flex-col gap-10 w-full sm:w-80"
       >
         <div class="flex flex-col items-center gap-1">
           <h1>Register User</h1>
