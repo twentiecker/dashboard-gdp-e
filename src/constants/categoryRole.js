@@ -39,6 +39,10 @@ const categoryRole = {
     title: "Lapres",
     desc: "Laporan ekonomi yang menyajikan gambaran terkini, kinerja fiskal, dan arah kebijakan pemerintah.",
   },
+  dnp: {
+    title: "DNP",
+    desc: "Direktorat Neraca Produksi.",
+  },
 };
 
 export { categoryRole };
