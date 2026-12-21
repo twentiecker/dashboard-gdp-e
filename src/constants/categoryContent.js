@@ -7,10 +7,6 @@ const categoryContent = {
     title: "BCA",
     desc: "Laporan ekonomi yang menyajikan gambaran terkini dan insight perekonomian dari ekonom Bank BCA.",
   },
-  djsef: {
-    title: "DJSEF",
-    desc: "Laporan ekonomi yang menyajikan gambaran terkini dan insight perekonomian dari Direktorat Jenderal Strategi Ekonomi dan Fiskal (DJSEF).",
-  },
   bri: {
     title: "BRI",
     desc: "Laporan ekonomi yang menyajikan gambaran terkini dan insight perekonomian dari ekonom Bank BRI.",
@@ -27,17 +23,21 @@ const categoryContent = {
     title: "CORE",
     desc: "Laporan ekonomi yang menyajikan gambaran terkini dan insight perekonomian dari Lembaga CORE.",
   },
+  djsef: {
+    title: "DJSEF",
+    desc: "Laporan ekonomi yang menyajikan gambaran terkini dan insight perekonomian dari Direktorat Jenderal Strategi Ekonomi dan Fiskal (DJSEF).",
+  },
   indef: {
     title: "INDEF",
     desc: "Laporan ekonomi yang menyajikan gambaran terkini dan insight perekonomian dari Lembaga INDEF.",
   },
-  danamon: {
-    title: "Danamon",
-    desc: "Laporan ekonomi yang menyajikan gambaran terkini dan insight perekonomian dari ekonom Bank Danamon.",
-  },
   mandiri: {
     title: "Mandiri",
     desc: "Laporan ekonomi yang menyajikan gambaran terkini dan insight perekonomian dari ekonom Bank Mandiri.",
+  },
+  danamon: {
+    title: "Danamon",
+    desc: "Laporan ekonomi yang menyajikan gambaran terkini dan insight perekonomian dari ekonom Bank Danamon.",
   },
   pefindo: {
     title: "Pefindo",
