@@ -63,16 +63,6 @@ const onFormSubmit = async ({ valid, values }) => {
     };
 
     await register(payload);
-
-    toast.add({
-      severity: "success",
-      summary: "Registration success!",
-      detail: "User berhasil dibuat",
-      life: 3000,
-    });
-
-    // optional: redirect
-    router.push({ name: "ManageUser" });
   } catch (err) {
     const { status, data } = err.response ?? {};
     if (status === 422 && Array.isArray(data?.errors)) {
@@ -91,7 +81,17 @@ const onFormSubmit = async ({ valid, values }) => {
         : "Terjadi kesalahan saat register",
       life: 3000,
     });
+    return;
   }
+
+  await router.push({ name: "ManageUser" });
+  toast.add({
+    group: "registration",
+    severity: "success",
+    summary: "Registration success!",
+    detail: "User berhasil dibuat",
+    life: 3000,
+  });
 };
 </script>
 
