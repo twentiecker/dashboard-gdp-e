@@ -549,7 +549,18 @@ const toggle = (event) => {
       }"
     >
       <template #start>
-        <Image src="/logo-title.png" alt="Logo" width="90" class="mx-2" />
+        <Image
+          src="/logo-title.png"
+          alt="Logo"
+          width="90"
+          class="mx-2 dark:hidden"
+        />
+        <Image
+          src="/logo-title-dark.png"
+          alt="Logo"
+          width="90"
+          class="mx-2 hidden dark:block"
+        />
       </template>
       <template #item="{ item, props, hasSubmenu, root }">
         <router-link
@@ -602,8 +613,24 @@ const toggle = (event) => {
             aria-haspopup="true"
             aria-controls="overlay_menu"
             ><div class="flex items-center gap-2">
-              <Image src="/logo.png" alt="Image" width="21" />
-              <span class="font-medium">{{ auth.user?.role }}</span>
+              <Image
+                src="/logo.png"
+                alt="Image"
+                width="30"
+                class="dark:hidden"
+              />
+              <Image
+                src="/logo-dark.png"
+                alt="Image"
+                width="30"
+                class="hidden dark:block"
+              />
+              <div class="flex flex-col items-start leading-tight mr-2">
+                <span class="font-medium">{{ auth.user?.name }}</span>
+                <span class="font-small text-xs italic">{{
+                  auth.user?.role
+                }}</span>
+              </div>
               <i class="pi pi-angle-down" style="font-size: 1rem"></i></div
           ></Button>
           <Menu
