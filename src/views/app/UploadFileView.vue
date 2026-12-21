@@ -10,6 +10,7 @@ const auth = useAuthStore();
 const uploadedBy = ref(auth.user.email);
 
 const selectedCategory = ref(null);
+const categoryRequired = ref(false);
 
 const category = ref(
   Object.entries(categoryContent).map(([code, value]) => ({
@@ -42,7 +43,6 @@ const handleFileChange = (e) => {
 /**
  * state
  */
-const fileUploadRef = ref(null);
 const uploadKey = ref(0);
 const loading = ref(false);
 
@@ -50,11 +50,7 @@ const loading = ref(false);
  * reset uploader total
  */
 const resetUploader = () => {
-  if (fileUploadRef.value) {
-    fileUploadRef.value.clear();
-  }
-
-  // recreate component (anti bug file same name)
+  // Remount to reset PrimeVue's custom upload count, which survives clear().
   uploadKey.value++;
 };
 
@@ -74,14 +70,17 @@ const upload = async (event) => {
     return;
   }
 
+  const categoryCode = selectedCategory.value?.code;
+  categoryRequired.value = !categoryCode;
+  if (categoryRequired.value) return;
+
   loading.value = true;
-
-  const formData = new FormData();
-  formData.append("file", file);
-  formData.append("jenis_file", selectedCategory.value.code);
-  formData.append("tanggal_rilis", formattedDate.value);
-
   try {
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("jenis_file", categoryCode);
+    formData.append("tanggal_rilis", formattedDate.value);
+
     const res = await uploadFile(formData, (percent) => {
       progress.value = percent;
     });
@@ -135,15 +134,20 @@ const upload = async (event) => {
         </div>
 
         <div class="flex flex-col gap-2">
-          <label class="font-medium">Jenis File</label>
+          <label for="upload-file-category" class="font-medium">Jenis File</label>
           <Select
             v-model="selectedCategory"
-            inputId="on_label"
+            inputId="upload-file-category"
             :options="category"
+            :invalid="categoryRequired"
             optionLabel="name"
             class="w-full"
             placeholder="Select a Category"
+            @change="categoryRequired = false"
           />
+          <small v-if="categoryRequired" class="text-red-500" role="alert">
+            Pilih Jenis File terlebih dahulu.
+          </small>
         </div>
 
         <div class="flex flex-col gap-2">
@@ -160,7 +164,6 @@ const upload = async (event) => {
 
         <FileUpload
           :key="uploadKey"
-          ref="fileUploadRef"
           mode="advanced"
           name="file"
           accept=".xlsx,.xls,.pdf,.doc,.docx,.ppt,.pptx"
@@ -169,6 +172,8 @@ const upload = async (event) => {
           customUpload
           :auto="false"
           @uploader="upload"
+          @clear="resetUploader"
+          @remove="resetUploader"
           chooseLabel="Pilih File"
           uploadLabel="Upload"
           cancelLabel="Batal"
