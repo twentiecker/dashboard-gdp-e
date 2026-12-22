@@ -551,7 +551,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Toast group="signout" />
-  <div class="sticky top-0 z-50">
+  <div class="sticky top-0 z-150">
     <Menubar
       :model="items"
       class="h-(--navbar-height)"
