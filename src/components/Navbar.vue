@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from "vue";
+import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import { useRouter } from "vue-router";
 import { useToast } from "primevue/usetoast";
 import { useAuthStore } from "@/stores/auth";
@@ -534,6 +534,19 @@ const endItems = computed(() => {
 const toggle = (event) => {
   endMenu.value.toggle(event);
 };
+
+// kode untuk menyembunyikan endmenu saat scroll
+const closeMenu = () => {
+  endMenu.value?.hide();
+};
+
+onMounted(() => {
+  window.addEventListener("scroll", closeMenu);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("scroll", closeMenu);
+});
 </script>
 
 <template>
