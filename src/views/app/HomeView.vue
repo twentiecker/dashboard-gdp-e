@@ -38,13 +38,25 @@ onMounted(() => {
 <template>
   <div class="flex flex-col mb-5">
     <Image
-      src="/banner.png"
+      src="/banner.jpeg"
       alt="Image"
       :pt="{
         image: {
           class: 'w-full h-[calc(80vh-var(--navbar-height))] object-cover',
         },
       }"
+      class="dark:hidden"
+    />
+
+    <Image
+      src="/banner-dark.jpeg"
+      alt="Image"
+      :pt="{
+        image: {
+          class: 'w-full h-[calc(80vh-var(--navbar-height))] object-cover',
+        },
+      }"
+      class="hidden dark:block"
     />
   </div>
   <div class="app-container">
