@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from "vue";
+import { ref, computed } from "vue";
+import ExpandableCommentText from "./ExpandableCommentText.vue";
 import type { ReviewStatus } from "../types/comment/common";
 import type { PdfComment } from "../types/comment/comment";
 import {
@@ -51,11 +52,6 @@ const statusLabel: Record<ReviewStatus, string> = {
   approved: "Approved",
   rejected: "Rejected",
 };
-
-const truncatedSelected = computed(() => {
-  const t = props.comment.selectedText ?? "";
-  return t.length > 100 ? t.slice(0, 100) + "…" : t;
-});
 
 const lastStatusEntry = computed(() => {
   const h = props.comment.statusHistory;
@@ -173,12 +169,11 @@ const lastStatusEntry = computed(() => {
     </div>
 
     <!-- Highlight quote -->
-    <div
+    <ExpandableCommentText
       v-if="comment.type === 'highlight' && comment.selectedText"
-      class="selected-quote"
-    >
-      "{{ truncatedSelected }}"
-    </div>
+      :text="comment.selectedText"
+      quote
+    />
 
     <!-- Name text
     <p class="name-text">{{ comment.createdBy }}</p> -->
@@ -201,7 +196,7 @@ const lastStatusEntry = computed(() => {
     </div>
 
     <!-- Comment text -->
-    <p class="comment-text">{{ comment.text }}</p>
+    <ExpandableCommentText :text="comment.text" />
 
     <!-- Status badge + history -->
     <div class="status-row">
@@ -529,22 +524,6 @@ const lastStatusEntry = computed(() => {
   flex-shrink: 0;
 }
 
-/* Highlight quote */
-.selected-quote {
-  font-size: 11px;
-  font-style: italic;
-  color: #92400e;
-  background: #fefce8;
-  border-left: 2px solid #f59e0b;
-  padding: 5px 8px;
-  border-radius: 0 4px 4px 0;
-  line-height: 1.5;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
 /* Name text */
 .name-text {
   font-size: 13px;
@@ -593,18 +572,6 @@ const lastStatusEntry = computed(() => {
 .creator-time {
   font-size: 10px;
   color: var(--color-text-muted);
-}
-
-/* Comment text */
-.comment-text {
-  font-size: 13px;
-  color: var(--color-text);
-  margin: 0;
-  line-height: 1.55;
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 
 /* Status row */
