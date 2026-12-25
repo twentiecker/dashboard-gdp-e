@@ -15,6 +15,11 @@ import CommentForm from "./CommentForm.vue";
 import { useCommentStore } from "../stores/comment.store.js";
 import { generateId } from "../utils/time.js";
 import { readFooterCandidate, resolvePageLabels } from "../utils/footerPageLabels";
+import {
+  formatHighlightQuote,
+  type HighlightQuoteChar,
+  type HighlightQuoteLine,
+} from "../utils/highlightQuote";
 import type { AnnotationType, Rect } from "../types/comment/common.ts";
 import type {
   PdfComment,
@@ -55,16 +60,13 @@ const pageSizes = ref(new Map<number, { w: number; h: number }>());
  * Splitting to character level gives maximum highlight precision.
  */
 
-type BaseCharRect = {
-  char: string;
-  x: number;
+type BaseCharRect = HighlightQuoteChar & {
   y: number;
-  w: number;
-  h: number;
 };
 
 type BaseTextLine = {
   id: number;
+  rowId: number;
   top: number;
   bottom: number;
   left: number;
@@ -86,15 +88,8 @@ type ColumnInfo = {
   right: number;
 };
 
-type TextLine = {
-  id: number;
-  top: number;
-  bottom: number;
-  left: number;
-  right: number;
+type TextLine = Omit<BaseTextLine, "chars"> & {
   chars: CharRect[];
-  type?: "column" | "full-width";
-  blockType?: "column" | "full-width";
 };
 
 function isSameTextBlock(
@@ -307,7 +302,7 @@ function groupCharsIntoLines(
   // ------------------------------------------------------------
   const lines: BaseTextLine[] = [];
 
-  for (const group of yGroups) {
+  for (const [rowId, group] of yGroups.entries()) {
     const sortedX = [...group].sort((a, b) => a.x - b.x);
 
     let current: BaseCharRect[] = [];
@@ -330,6 +325,7 @@ function groupCharsIntoLines(
         if (shouldSplit) {
           lines.push({
             id: lines.length,
+            rowId,
             top: Math.min(...current.map((c) => c.y)),
             bottom: Math.max(...current.map((c) => c.y + c.h)),
             left: Math.min(...current.map((c) => c.x)),
@@ -347,6 +343,7 @@ function groupCharsIntoLines(
     if (current.length) {
       lines.push({
         id: lines.length,
+        rowId,
         top: Math.min(...current.map((c) => c.y)),
         bottom: Math.max(...current.map((c) => c.y + c.h)),
         left: Math.min(...current.map((c) => c.x)),
@@ -906,11 +903,16 @@ async function extractCharRects(
   const tempChars: BaseCharRect[] = [];
 
   const measurer = document.createElement("canvas").getContext("2d")!;
+  let spaceBeforeItem = false;
 
   for (const raw of content.items) {
-    const ti = raw as TextItem;
+    if (!("str" in raw)) continue;
+    const ti: TextItem = raw;
 
-    if (!ti.str?.trim()) continue;
+    if (!ti.str.trim()) {
+      if (ti.str.length) spaceBeforeItem = true;
+      continue;
+    }
 
     const tx = ti.transform;
 
@@ -962,7 +964,9 @@ async function extractCharRects(
         y: itemY,
         w: charW,
         h: itemH,
+        spaceBefore: spaceBeforeItem,
       });
+      spaceBeforeItem = false;
     }
   }
 
@@ -1554,10 +1558,6 @@ function buildSelectionRect(
   };
 }
 
-function getSelectedText(chars: CharRect[]): string {
-  return chars.map((c) => c.char).join("");
-}
-
 function hitTestCharRange(
   pageNum: number,
   x1: number,
@@ -1695,7 +1695,7 @@ function hitTestCharRange(
 
   const resultRects: SelectionHitRect[] = [];
 
-  const textParts: string[] = [];
+  const quoteLines: HighlightQuoteLine[] = [];
 
   // ------------------------------------------------------------
   // Process each hit line
@@ -1879,14 +1879,21 @@ function hitTestCharRange(
 
     resultRects.push(buildSelectionRect(selected, s.w, s.h));
 
-    textParts.push(getSelectedText(selected));
+    quoteLines.push({
+      chars: selected,
+      rowId: line.rowId,
+      columnId: line.type === "full-width" ? null : activeColumn,
+      top: line.top,
+      bottom: line.bottom,
+      left: line.left,
+    });
   });
 
   // console.log("========== HIT TEST RESULT ==========");
 
   // console.log({
   //   rectCount: resultRects.length,
-  //   text: textParts.join("\n"),
+  //   text: formatHighlightQuote(quoteLines),
   // });
 
   // console.table(
@@ -1899,19 +1906,16 @@ function hitTestCharRange(
   //   })),
   // );
 
-  const finalText = textParts.join("\n");
-
   // console.log("========== HIT TEST FINAL ==========");
   // console.log({
-  //   finalText,
-  //   textParts,
+  //   text: formatHighlightQuote(quoteLines),
   //   rectCount: resultRects.length,
   //   resultRects,
   // });
 
   return {
     rects: resultRects,
-    text: textParts.join("\n"),
+    text: formatHighlightQuote(quoteLines),
   };
 }
 
