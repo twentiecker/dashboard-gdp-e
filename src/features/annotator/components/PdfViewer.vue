@@ -14,7 +14,7 @@ import ZoomControls from "./ZoomControls.vue";
 import CommentForm from "./CommentForm.vue";
 import { useCommentStore } from "../stores/comment.store.js";
 import { generateId } from "../utils/time.js";
-import type { AnnotationType } from "../types/comment/common.ts";
+import type { AnnotationType, Rect } from "../types/comment/common.ts";
 import type {
   PdfComment,
   SelectionRect,
@@ -359,6 +359,174 @@ const pageCharRects = new Map<number, CharRect[]>();
 const pageColumns = new Map<number, ColumnInfo[]>();
 const pageLineGroups = new Map<number, TextLine[]>();
 
+type SearchPage = {
+  text: string;
+  chars: (CharRect | null)[];
+  width: number;
+  height: number;
+};
+type SearchMatch = { pageNum: number; index: number; rects: Rect[] };
+
+const searchPages = new Map<number, SearchPage>();
+const searchReady = ref(false);
+const searchOpen = ref(false);
+const searchQuery = ref("");
+const searchInput = ref<HTMLInputElement | null>(null);
+const searchButton = ref<HTMLButtonElement | null>(null);
+const searchPanel = ref<HTMLElement | null>(null);
+const activeSearchIndex = ref(0);
+
+function normalizeSearchText(text: string) {
+  return text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ");
+}
+
+function indexSearchPage(
+  pageNum: number,
+  chars: CharRect[],
+  { width, height }: pdfjsLib.PageViewport,
+) {
+  const indexed: SearchPage = { text: "", chars: [], width, height };
+  let previous: CharRect | undefined;
+
+  function append(text: string, rect: CharRect | null) {
+    if (text === " " && (!indexed.text || indexed.text.endsWith(" "))) return;
+    indexed.text += text;
+    for (let i = 0; i < text.length; i++) indexed.chars.push(rect);
+  }
+
+  // Keep the PDF text order and use geometry to recover gaps between items.
+  for (const char of chars) {
+    const text = normalizeSearchText(char.char);
+    if (text === " ") {
+      append(" ", null);
+      continue;
+    }
+
+    if (previous) {
+      const height = Math.max(previous.h, char.h);
+      const gap = char.x - (previous.x + previous.w);
+      const rowChange = char.y - previous.y;
+      if (
+        (previous.columnId !== char.columnId && Math.abs(gap) > height) ||
+        gap > height * 2 ||
+        rowChange < -height ||
+        rowChange > height * 2
+      ) {
+        append("\n", null);
+      } else if (char.lineId !== previous.lineId || gap > height * 0.16) {
+        append(" ", null);
+      }
+    }
+
+    append(text, char);
+    previous = char;
+  }
+
+  if (previous) searchPages.set(pageNum, indexed);
+}
+
+const searchTerm = computed(() => normalizeSearchText(searchQuery.value).trim());
+const searchResults = computed(() => {
+  const all: SearchMatch[] = [];
+  const byPage = new Map<number, SearchMatch[]>();
+  const term = searchTerm.value;
+  if (!searchReady.value || !term) return { all, byPage };
+
+  for (const [pageNum, page] of searchPages) {
+    const matches: SearchMatch[] = [];
+    let start = page.text.indexOf(term);
+    while (start !== -1) {
+      const lines = new Map<number, CharRect[]>();
+      for (const char of page.chars.slice(start, start + term.length)) {
+        if (!char) continue;
+        const line = lines.get(char.lineId) ?? [];
+        line.push(char);
+        lines.set(char.lineId, line);
+      }
+      const rects = Array.from(lines.values(), (line) =>
+        buildSelectionRect(line, page.width, page.height),
+      );
+      const match = { pageNum, index: all.length, rects };
+      all.push(match);
+      matches.push(match);
+      start = page.text.indexOf(term, start + term.length);
+    }
+    if (matches.length) byPage.set(pageNum, matches);
+  }
+
+  return { all, byPage };
+});
+
+const searchCount = computed(() => searchResults.value.all.length);
+const searchMessage = computed(() => {
+  if (!searchReady.value) return "";
+  if (searchPages.size === 0) return "PDF ini tidak memiliki teks yang bisa dicari.";
+  if (!searchTerm.value) return "";
+  if (!searchCount.value) return "Tidak ada hasil";
+  return `${activeSearchIndex.value + 1} dari ${searchCount.value}`;
+});
+
+async function openSearch() {
+  if (!searchReady.value) return;
+  searchOpen.value = true;
+  await nextTick();
+  searchInput.value?.focus();
+}
+
+function closeSearch(restoreFocus = true) {
+  searchOpen.value = false;
+  searchQuery.value = "";
+  activeSearchIndex.value = 0;
+  if (restoreFocus) searchButton.value?.focus();
+}
+
+function moveSearchResult(direction: number) {
+  const count = searchCount.value;
+  if (!count) return;
+  activeSearchIndex.value = (activeSearchIndex.value + direction + count) % count;
+}
+
+function handleSearchKey(event: KeyboardEvent) {
+  if (event.key !== "Enter" || event.isComposing) return;
+  event.preventDefault();
+  moveSearchResult(event.shiftKey ? -1 : 1);
+}
+
+function handleSearchEscape(event: KeyboardEvent) {
+  if (!searchOpen.value || event.isComposing) return;
+  event.preventDefault();
+  event.stopPropagation();
+  closeSearch();
+}
+
+function scrollToSearchResult() {
+  const match = searchResults.value.all[activeSearchIndex.value];
+  const page = match && pageRefs.value.get(match.pageNum);
+  const container = scrollContainer.value;
+  const rect = match?.rects[0];
+  if (!page || !container || !rect) return;
+
+  const bounds = page.getBoundingClientRect();
+  const viewport = container.getBoundingClientRect();
+  const x = bounds.left - viewport.left + (rect.x / 100) * bounds.width;
+  const y = bounds.top - viewport.top + (rect.y / 100) * bounds.height;
+  const right = x + (rect.width / 100) * bounds.width;
+  const panelBottom =
+    searchPanel.value?.getBoundingClientRect().bottom ?? viewport.top;
+  let left = container.scrollLeft;
+  if (x < 16 || right > container.clientWidth - 16) left += x - 16;
+
+  container.scrollTo({
+    top: container.scrollTop + y - (panelBottom - viewport.top + 12),
+    left,
+  });
+}
+
+watch(searchTerm, () => {
+  activeSearchIndex.value = 0;
+});
+watch([searchResults, activeSearchIndex], scrollToSearchResult, { flush: "post" });
+
 function setCanvasRef(el: unknown, p: number) {
   if (el instanceof HTMLCanvasElement) canvasRefs.value.set(p, el);
 }
@@ -419,27 +587,9 @@ let loadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
 let loadVersion = 0;
 
 async function destroyPdf() {
-  // Batalkan loading task
-  if (loadingTask) {
-    try {
-      await loadingTask.destroy();
-    } catch (e) {
-      console.warn("Error destroying loading task:", e);
-    }
-
-    loadingTask = null;
-  }
-
-  // Destroy PDF document
-  if (pdfDoc) {
-    try {
-      await pdfDoc.destroy();
-    } catch (e) {
-      console.warn("Error destroying PDF:", e);
-    }
-
-    pdfDoc = null;
-  }
+  const resource = pdfDoc ?? loadingTask;
+  loadingTask = null;
+  pdfDoc = null;
 
   // Bersihkan state
   canvasRefs.value.clear();
@@ -450,7 +600,16 @@ async function destroyPdf() {
   pageColumns.clear();
   pageLineGroups.clear();
 
+  searchReady.value = false;
+  searchPages.clear();
+  closeSearch(false);
   totalPages.value = 0;
+
+  try {
+    await resource?.destroy();
+  } catch (e) {
+    console.warn("Error destroying PDF:", e);
+  }
 }
 
 async function loadPdf() {
@@ -463,17 +622,16 @@ async function loadPdf() {
   if (currentVersion !== loadVersion) return;
 
   try {
-    loadingTask = pdfjsLib.getDocument(props.pdfUrl);
-
-    const newPdfDoc = await loadingTask.promise;
-
-    loadingTask = null;
+    const task = pdfjsLib.getDocument(props.pdfUrl);
+    loadingTask = task;
+    const newPdfDoc = await task.promise;
 
     if (currentVersion !== loadVersion) {
       await newPdfDoc.destroy();
       return;
     }
 
+    loadingTask = null;
     pdfDoc = newPdfDoc;
     totalPages.value = pdfDoc.numPages;
 
@@ -481,7 +639,8 @@ async function loadPdf() {
 
     if (currentVersion !== loadVersion) return;
 
-    await renderAllPages(currentVersion);
+    await renderAllPages(currentVersion, scale.value);
+    if (currentVersion === loadVersion) searchReady.value = true;
   } catch (e) {
     if (currentVersion === loadVersion) {
       console.error("PDF load error:", e);
@@ -493,17 +652,17 @@ async function loadPdf() {
   }
 }
 
-async function renderAllPages(version: number) {
+async function renderAllPages(version: number, renderScale: number) {
   if (!pdfDoc) return;
 
   for (let i = 1; i <= totalPages.value; i++) {
     if (version !== loadVersion) return;
 
-    await renderPage(i, version);
+    await renderPage(i, version, renderScale);
   }
 }
 
-async function renderPage(pageNum: number, version: number) {
+async function renderPage(pageNum: number, version: number, renderScale: number) {
   if (version !== loadVersion) return;
   if (!pdfDoc) return;
 
@@ -514,7 +673,7 @@ async function renderPage(pageNum: number, version: number) {
 
   if (version !== loadVersion) return;
 
-  const viewport = page.getViewport({ scale: scale.value });
+  const viewport = page.getViewport({ scale: renderScale });
 
   canvas.width = viewport.width;
   canvas.height = viewport.height;
@@ -528,7 +687,7 @@ async function renderPage(pageNum: number, version: number) {
 
   if (version !== loadVersion) return;
 
-  await extractCharRects(page, viewport, pageNum);
+  await extractCharRects(page, viewport, pageNum, version);
 }
 
 function detectBulletSeparators(chars: BaseCharRect[]): number[] {
@@ -717,8 +876,10 @@ async function extractCharRects(
   page: pdfjsLib.PDFPageProxy,
   viewport: pdfjsLib.PageViewport,
   pageNum: number,
+  version: number,
 ) {
   const content = await page.getTextContent();
+  if (version !== loadVersion) return;
 
   const tempChars: BaseCharRect[] = [];
 
@@ -913,6 +1074,7 @@ async function extractCharRects(
   // }
 
   pageCharRects.set(pageNum, chars);
+  if (!searchReady.value) indexSearchPage(pageNum, chars, viewport);
 }
 
 function findColumnByX(pageNum: number, x: number): number {
@@ -929,25 +1091,36 @@ function findColumnByX(pageNum: number, x: number): number {
 
 // ─── Zoom ─────────────────────────────────────────────────────────────
 function zoomIn() {
+  if (loadingPdf.value) return;
   scale.value = Math.min(scale.value + 0.25, 3);
 }
 
 function zoomOut() {
+  if (loadingPdf.value) return;
   scale.value = Math.max(scale.value - 0.25, 0.5);
 }
 
 function zoomReset() {
+  if (loadingPdf.value) return;
   scale.value = 1.2;
 }
 
-watch(scale, async () => {
+let zoomRender = Promise.resolve();
+
+watch(scale, (renderScale) => {
   const version = loadVersion;
-
-  await nextTick();
-
-  if (version !== loadVersion) return;
-
-  await renderAllPages(version);
+  zoomRender = zoomRender
+    .then(async () => {
+      if (version !== loadVersion || renderScale !== scale.value) return;
+      await renderAllPages(version, renderScale);
+      await nextTick();
+      if (version === loadVersion && renderScale === scale.value) {
+        scrollToSearchResult();
+      }
+    })
+    .catch((error) => {
+      if (version === loadVersion) console.error("PDF zoom error:", error);
+    });
 });
 
 // ─── Canvas pixel position ────────────────────────────────────────────
@@ -1828,11 +2001,10 @@ function handleScrollToComment(e: Event) {
   scrollToComment(event.detail.id);
 }
 
-onMounted(async () => {
-  await loadPdf();
-
+onMounted(() => {
   window.addEventListener("mouseup", globalMouseUp);
   window.addEventListener("scroll-to-comment", handleScrollToComment);
+  void loadPdf();
 });
 
 onUnmounted(async () => {
@@ -1844,22 +2016,70 @@ onUnmounted(async () => {
   await destroyPdf();
 });
 
-watch(
-  () => props.pdfUrl,
-  () => loadPdf(),
-);
+watch([() => props.pdfUrl, () => props.documentId], loadPdf);
 </script>
 
 <template>
   <div class="pdf-viewer-wrapper">
     <!-- Toolbar -->
-    <div class="toolbar">
+    <div class="toolbar" @keydown.esc="handleSearchEscape">
       <ZoomControls
         :scale="scale"
         @zoom-in="zoomIn"
         @zoom-out="zoomOut"
         @zoom-reset="zoomReset"
       />
+
+      <button
+        ref="searchButton"
+        type="button"
+        class="pdf-search-button"
+        :disabled="!searchReady"
+        :aria-expanded="searchOpen"
+        @click="searchOpen ? closeSearch() : openSearch()"
+      >
+        <i class="pi pi-search" aria-hidden="true" />
+        Cari dalam PDF
+      </button>
+
+      <div
+        v-if="searchOpen"
+        ref="searchPanel"
+        class="pdf-search-panel"
+        role="search"
+      >
+        <input
+          ref="searchInput"
+          v-model="searchQuery"
+          type="text"
+          aria-label="Cari dalam PDF"
+          placeholder="Kata atau frasa"
+          autocomplete="off"
+          @keydown="handleSearchKey"
+        />
+        <button
+          type="button"
+          aria-label="Hasil sebelumnya"
+          title="Hasil sebelumnya (Shift+Enter)"
+          :disabled="!searchCount"
+          @click="moveSearchResult(-1)"
+        >
+          <i class="pi pi-chevron-up" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          aria-label="Hasil berikutnya"
+          title="Hasil berikutnya (Enter)"
+          :disabled="!searchCount"
+          @click="moveSearchResult(1)"
+        >
+          <i class="pi pi-chevron-down" aria-hidden="true" />
+        </button>
+        <button type="button" aria-label="Tutup pencarian" @click="closeSearch()">
+          <i class="pi pi-times" aria-hidden="true" />
+        </button>
+        <span class="pdf-search-status" role="status">{{ searchMessage }}</span>
+      </div>
 
       <div v-if="status !== 'FINISHED'" class="mode-toggle">
         <button
@@ -1914,7 +2134,11 @@ watch(
     </div>
 
     <!-- PDF scroll area -->
-    <div ref="scrollContainer" class="pdf-scroll">
+    <div
+      ref="scrollContainer"
+      class="pdf-scroll"
+      :class="{ 'search-open': searchOpen }"
+    >
       <div v-if="loadingPdf" class="pdf-loading">
         <div class="spinner" />
         <p>Merender PDF…</p>
@@ -1929,6 +2153,26 @@ watch(
         >
           <!-- 1. Canvas -->
           <canvas :ref="(el) => setCanvasRef(el, pageNum)" class="pdf-canvas" />
+
+          <div
+            v-if="searchResults.byPage.has(pageNum)"
+            class="pdf-search-layer highlight-layer"
+            :style="layerSize(pageNum)"
+            aria-hidden="true"
+          >
+            <template
+              v-for="match in searchResults.byPage.get(pageNum)"
+              :key="match.index"
+            >
+              <div
+                v-for="(rect, index) in match.rects"
+                :key="index"
+                class="pdf-search-match"
+                :class="{ active: match.index === activeSearchIndex }"
+                :style="pctStyle(rect)"
+              />
+            </template>
+          </div>
 
           <!-- 2. Saved highlight rects -->
           <div class="highlight-layer" :style="layerSize(pageNum)">
@@ -2092,6 +2336,75 @@ watch(
   display: flex;
   align-items: center;
   gap: 10px;
+  max-width: calc(100% - 24px);
+  white-space: nowrap;
+}
+.pdf-search-button,
+.pdf-search-panel {
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  font-size: 12px;
+}
+.pdf-search-button {
+  height: 34px;
+  padding: 0 10px;
+  cursor: pointer;
+}
+.pdf-search-button i {
+  margin-right: 4px;
+}
+.pdf-search-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: min(100%, 320px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, 28px);
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+}
+.pdf-search-panel input {
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+}
+.pdf-search-panel button {
+  height: 28px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.pdf-search-panel button:hover:not(:disabled) {
+  background: var(--color-bg);
+}
+.pdf-search-button:disabled,
+.pdf-search-panel button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.pdf-search-status {
+  grid-column: 1 / -1;
+  white-space: normal;
+  color: var(--color-text-muted);
+}
+.pdf-search-status:empty {
+  display: none;
+}
+@media (max-width: 850px) {
+  .toolbar-hint {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  .toolbar {
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
 }
 .mode-toggle {
   display: flex;
@@ -2146,6 +2459,17 @@ watch(
   overflow-y: auto;
   overflow-x: auto;
   padding: 64px 24px 40px;
+}
+.pdf-scroll.search-open {
+  padding-top: 132px;
+}
+@media (max-width: 480px) {
+  .pdf-scroll {
+    padding-top: 96px;
+  }
+  .pdf-scroll.search-open {
+    padding-top: 168px;
+  }
 }
 .pdf-loading {
   display: flex;
@@ -2206,6 +2530,17 @@ watch(
 .highlight-layer {
   pointer-events: none;
   z-index: 1;
+}
+.highlight-layer.pdf-search-layer {
+  z-index: 0;
+}
+.pdf-search-match {
+  position: absolute;
+  background: rgba(52, 211, 153, 0.3);
+}
+.pdf-search-match.active {
+  background: rgba(45, 212, 191, 0.52);
+  outline: 1px solid #0f766e;
 }
 .hl-rect {
   position: absolute;
