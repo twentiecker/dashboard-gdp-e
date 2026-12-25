@@ -11,9 +11,11 @@ const route = useRoute();
 const commentStore = useCommentStore();
 const documentStore = useDocumentStore();
 const isSidebarOpen = ref(true);
+const pageLabels = ref<(string | null)[]>([]);
 
 async function loadDocument() {
   const id = route.params.documentId;
+  pageLabels.value = [];
   commentStore.clearComments();
   if (typeof id !== "string") return;
 
@@ -80,12 +82,14 @@ onBeforeUnmount(() => {
           :document-id="documentStore.document.documentId"
           :class="{ 'sidebar-open': isSidebarOpen }"
           :status="documentStore.document.status"
+          @page-labels="pageLabels = $event"
         />
         <Transition name="slide-sidebar">
           <CommentSidebar
             v-if="isSidebarOpen"
             :document-id="documentStore.document.documentId"
             :is-member="documentStore.document.canReview"
+            :page-labels="pageLabels"
           />
         </Transition>
       </template>

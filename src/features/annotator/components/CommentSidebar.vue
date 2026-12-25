@@ -6,8 +6,17 @@ import { useCommentStore } from "../stores/comment.store.js";
 import type { ReviewStatus } from "../types/comment/common.ts";
 import type { PdfComment } from "../types/comment/comment.js";
 
-const props = defineProps<{ documentId: string; isMember: boolean }>();
+const props = defineProps<{
+  documentId: string;
+  isMember: boolean;
+  pageLabels: readonly (string | null)[];
+}>();
 const store = useCommentStore();
+
+function formatPageLabel(page: number) {
+  const label = props.pageLabels[page - 1];
+  return label ? `Hal. ${label}` : `PDF ${page}`;
+}
 
 const filterTabs: Array<{ key: ReviewStatus | "all"; label: string }> = [
   { key: "all", label: "All" },
@@ -315,7 +324,7 @@ const refreshComments = () => {
               />
               <polyline points="14 2 14 8 20 8" />
             </svg>
-            <span class="page-group-label">Halaman {{ group.page }}</span>
+            <span class="page-group-label">{{ formatPageLabel(group.page) }}</span>
             <span class="page-group-count">{{ group.items.length }} notes</span>
           </div>
           <svg
@@ -341,6 +350,7 @@ const refreshComments = () => {
                 v-for="comment in group.items"
                 :key="comment.id"
                 :comment="comment"
+                :page-label="formatPageLabel(comment.pageNumber)"
                 :is-active="store.activeCommentId === comment.id"
                 :is-member="isMember"
                 @click="handleCommentClick(comment.id)"

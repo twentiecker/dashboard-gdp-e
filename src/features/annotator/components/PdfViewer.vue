@@ -14,6 +14,7 @@ import ZoomControls from "./ZoomControls.vue";
 import CommentForm from "./CommentForm.vue";
 import { useCommentStore } from "../stores/comment.store.js";
 import { generateId } from "../utils/time.js";
+import { readFooterCandidate, resolvePageLabels } from "../utils/footerPageLabels";
 import type { AnnotationType, Rect } from "../types/comment/common.ts";
 import type {
   PdfComment,
@@ -31,6 +32,9 @@ const props = defineProps<{
   pdfUrl: string;
   documentId: string;
   status: string;
+}>();
+const emit = defineEmits<{
+  "page-labels": [labels: (string | null)[]];
 }>();
 const store = useCommentStore();
 
@@ -585,6 +589,8 @@ function highlightCommentsForPage(p: number) {
 let loadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
 
 let loadVersion = 0;
+let metadataPageLabels: string[] | null = null;
+const footerCandidates = new Map<number, NonNullable<ReturnType<typeof readFooterCandidate>>>();
 
 async function destroyPdf() {
   const resource = pdfDoc ?? loadingTask;
@@ -602,6 +608,8 @@ async function destroyPdf() {
 
   searchReady.value = false;
   searchPages.clear();
+  metadataPageLabels = null;
+  footerCandidates.clear();
   closeSearch(false);
   totalPages.value = 0;
 
@@ -616,6 +624,7 @@ async function loadPdf() {
   const currentVersion = ++loadVersion;
 
   loadingPdf.value = true;
+  emit("page-labels", []);
 
   await destroyPdf();
 
@@ -633,6 +642,10 @@ async function loadPdf() {
 
     loadingTask = null;
     pdfDoc = newPdfDoc;
+    const labels = await newPdfDoc.getPageLabels().catch(() => null);
+    if (currentVersion !== loadVersion) return;
+
+    metadataPageLabels = labels;
     totalPages.value = pdfDoc.numPages;
 
     await nextTick();
@@ -640,7 +653,11 @@ async function loadPdf() {
     if (currentVersion !== loadVersion) return;
 
     await renderAllPages(currentVersion, scale.value);
-    if (currentVersion === loadVersion) searchReady.value = true;
+    if (currentVersion === loadVersion) {
+      searchReady.value = true;
+      emit("page-labels", resolvePageLabels(totalPages.value, metadataPageLabels, footerCandidates));
+      footerCandidates.clear();
+    }
   } catch (e) {
     if (currentVersion === loadVersion) {
       console.error("PDF load error:", e);
@@ -880,6 +897,11 @@ async function extractCharRects(
 ) {
   const content = await page.getTextContent();
   if (version !== loadVersion) return;
+
+  if (!searchReady.value && !metadataPageLabels?.[pageNum - 1]?.trim()) {
+    const footer = readFooterCandidate(content.items, viewport);
+    if (footer) footerCandidates.set(pageNum, footer);
+  }
 
   const tempChars: BaseCharRect[] = [];
 

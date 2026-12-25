@@ -19,6 +19,7 @@ const authStore = useAuthStore();
 
 const props = defineProps<{
   comment: PdfComment;
+  pageLabel: string;
   isActive: boolean;
   isMember: boolean;
 }>();
@@ -110,7 +111,7 @@ const lastStatusEntry = computed(() => {
             />
             <polyline points="14 2 14 8 20 8" />
           </svg>
-          Hal. {{ comment.pageNumber }}
+          {{ pageLabel }}
         </span>
       </div>
       <div class="item-top-right">
