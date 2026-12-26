@@ -53,6 +53,27 @@ let pdfDoc: pdfjsLib.PDFDocumentProxy | null = null;
 const canvasRefs = ref(new Map<number, HTMLCanvasElement>());
 const pageRefs = ref(new Map<number, HTMLElement>());
 const pageSizes = ref(new Map<number, { w: number; h: number }>());
+const pageDimensions = reactive(new Map<number, { w: number; h: number }>());
+const estimatedPageSize = ref({ w: 595, h: 842 });
+const renderedScales = reactive(new Map<number, number>());
+const failedPages = reactive(new Set<number>());
+const pageLabels = ref<(string | null)[]>([]);
+const indexedPages = new Set<number>();
+const visiblePages = new Set<number>();
+let pageObserver: IntersectionObserver | null = null;
+let renderLoop: Promise<void> | null = null;
+let activeRender: { page: number; task: pdfjsLib.RenderTask } | null = null;
+let priorityPage: number | null = null;
+let pendingCommentId: string | null = null;
+
+function pageReady(pageNum: number) {
+  return renderedScales.get(pageNum) === scale.value;
+}
+
+function pageStyle(pageNum: number) {
+  const size = pageDimensions.get(pageNum) ?? estimatedPageSize.value;
+  return { width: size.w * scale.value + "px", height: size.h * scale.value + "px" };
+}
 
 /**
  * Per-character rect in canvas-pixel space.
@@ -431,7 +452,7 @@ const searchResults = computed(() => {
   const term = searchTerm.value;
   if (!searchReady.value || !term) return { all, byPage };
 
-  for (const [pageNum, page] of searchPages) {
+  for (const [pageNum, page] of [...searchPages].sort(([a], [b]) => a - b)) {
     const matches: SearchMatch[] = [];
     let start = page.text.indexOf(term);
     while (start !== -1) {
@@ -519,6 +540,8 @@ function scrollToSearchResult() {
     top: container.scrollTop + y - (panelBottom - viewport.top + 12),
     left,
   });
+  pendingCommentId = null;
+  if (!pageReady(match.pageNum)) requestPageRender(match.pageNum);
 }
 
 watch(searchTerm, () => {
@@ -530,7 +553,9 @@ function setCanvasRef(el: unknown, p: number) {
   if (el instanceof HTMLCanvasElement) canvasRefs.value.set(p, el);
 }
 function setPageRef(el: unknown, p: number) {
-  if (el instanceof HTMLElement) pageRefs.value.set(p, el);
+  if (!(el instanceof HTMLElement) || pageRefs.value.get(p) === el) return;
+  pageRefs.value.set(p, el);
+  pageObserver?.observe(el);
 }
 
 // ─── Mode ─────────────────────────────────────────────────────────────
@@ -591,11 +616,23 @@ async function destroyPdf() {
   const resource = pdfDoc ?? loadingTask;
   loadingTask = null;
   pdfDoc = null;
+  activeRender?.task.cancel();
+  pageObserver?.disconnect();
+  pageObserver = null;
 
   // Bersihkan state
   canvasRefs.value.clear();
   pageRefs.value.clear();
   pageSizes.value.clear();
+  pageDimensions.clear();
+  renderedScales.clear();
+  failedPages.clear();
+  pageLabels.value = [];
+  indexedPages.clear();
+  visiblePages.clear();
+  priorityPage = null;
+  pendingCommentId = null;
+  cancelAll();
 
   pageHighlightRows.clear();
 
@@ -635,21 +672,33 @@ async function loadPdf() {
 
     loadingTask = null;
     pdfDoc = newPdfDoc;
-    const labels = await newPdfDoc.getPageLabels().catch(() => null);
+    const [firstPage, labels] = await Promise.all([
+      newPdfDoc.getPage(1),
+      newPdfDoc.getPageLabels().catch(() => null),
+    ]);
     if (currentVersion !== loadVersion) return;
 
     metadataPageLabels = labels;
+    const { width, height } = firstPage.getViewport({ scale: 1 });
+    estimatedPageSize.value = { w: width, h: height };
+    pageObserver = new IntersectionObserver((entries) => {
+      if (currentVersion !== loadVersion) return;
+      for (const entry of entries) {
+        const pageNum = Number((entry.target as HTMLElement).dataset.pdfPage);
+        if (entry.isIntersecting) visiblePages.add(pageNum);
+        else visiblePages.delete(pageNum);
+      }
+    }, { root: scrollContainer.value, rootMargin: "240px 0px" });
+    priorityPage = 1;
     totalPages.value = pdfDoc.numPages;
+    emitPageLabels();
+    loadingPdf.value = false;
 
     await nextTick();
 
-    if (currentVersion !== loadVersion) return;
-
-    await renderAllPages(currentVersion, scale.value);
     if (currentVersion === loadVersion) {
-      searchReady.value = true;
-      emit("page-labels", resolvePageLabels(totalPages.value, metadataPageLabels, footerCandidates));
-      footerCandidates.clear();
+      if (pendingCommentId) scrollToComment(pendingCommentId);
+      requestPageRender();
     }
   } catch (e) {
     if (currentVersion === loadVersion) {
@@ -662,13 +711,60 @@ async function loadPdf() {
   }
 }
 
-async function renderAllPages(version: number, renderScale: number) {
-  if (!pdfDoc) return;
+function emitPageLabels() {
+  pageLabels.value = resolvePageLabels(totalPages.value, metadataPageLabels, footerCandidates);
+  emit("page-labels", pageLabels.value);
+}
 
-  for (let i = 1; i <= totalPages.value; i++) {
-    if (version !== loadVersion) return;
+function nextRenderPage() {
+  const pending = (page: number) => !pageReady(page) && !failedPages.has(page);
+  if (priorityPage !== null && pending(priorityPage)) return priorityPage;
+  for (const page of visiblePages) {
+    if (pending(page)) return page;
+  }
+  for (let page = 1; page <= totalPages.value; page++) {
+    if (pending(page)) return page;
+  }
+  return null;
+}
 
-    await renderPage(i, version, renderScale);
+function requestPageRender(page?: number) {
+  if (page !== undefined) {
+    priorityPage = page;
+    if (activeRender && activeRender.page !== page && !pageReady(page)) {
+      activeRender.task.cancel();
+    }
+  }
+  if (renderLoop || !pdfDoc || loadingPdf.value || nextRenderPage() === null) return;
+
+  const version = loadVersion;
+  renderLoop = drainRenderQueue(version).finally(() => {
+    renderLoop = null;
+    requestPageRender();
+  });
+}
+
+function retryPage(page: number) {
+  failedPages.delete(page);
+  requestPageRender(page);
+}
+
+async function drainRenderQueue(version: number) {
+  while (version === loadVersion) {
+    const page = nextRenderPage();
+    if (page === null) return;
+    const renderScale = scale.value;
+    try {
+      await renderPage(page, version, renderScale);
+    } catch (error) {
+      if (version === loadVersion && renderScale === scale.value &&
+          !(error instanceof pdfjsLib.RenderingCancelledException)) {
+        failedPages.add(page);
+        console.error("PDF page render error:", page, error);
+      }
+    }
+    // Give pending pointer input and viewport updates a turn between pages.
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
   }
 }
 
@@ -677,27 +773,52 @@ async function renderPage(pageNum: number, version: number, renderScale: number)
   if (!pdfDoc) return;
 
   const canvas = canvasRefs.value.get(pageNum);
-  if (!canvas) return;
+  if (!canvas) throw new Error("Missing PDF page canvas");
 
   const page = await pdfDoc.getPage(pageNum);
 
-  if (version !== loadVersion) return;
+  if (version !== loadVersion || renderScale !== scale.value) return;
 
   const viewport = page.getViewport({ scale: renderScale });
+  const wrapper = pageRefs.value.get(pageNum);
+  const container = scrollContainer.value;
+  const before = wrapper?.getBoundingClientRect();
+  const firstSize = !pageDimensions.has(pageNum);
+  const isAboveViewport = firstSize && before && container &&
+    before.bottom <= container.getBoundingClientRect().top;
+  if (firstSize) {
+    pageDimensions.set(pageNum, { w: viewport.width / renderScale, h: viewport.height / renderScale });
+  }
 
   canvas.width = viewport.width;
   canvas.height = viewport.height;
   pageSizes.value.set(pageNum, { w: viewport.width, h: viewport.height });
 
-  const wrapper = pageRefs.value.get(pageNum);
-  if (wrapper) wrapper.style.width = `${viewport.width}px`;
+  if (isAboveViewport) {
+    await nextTick();
+    if (version !== loadVersion || renderScale !== scale.value) return;
+    container.scrollTop += viewport.height - before.height;
+  }
 
-  await page.render({ canvasContext: canvas.getContext("2d")!, viewport })
-    .promise;
+  const task = page.render({ canvasContext: canvas.getContext("2d")!, viewport });
+  activeRender = { page: pageNum, task };
+  try {
+    await task.promise;
+  } finally {
+    if (activeRender?.task === task) activeRender = null;
+  }
 
-  if (version !== loadVersion) return;
-
+  if (version !== loadVersion || renderScale !== scale.value) return;
   await extractCharRects(page, viewport, pageNum, version);
+  if (version !== loadVersion || renderScale !== scale.value) return;
+
+  renderedScales.set(pageNum, renderScale);
+  if (pendingCommentId) {
+    const comment = store.comments.find((item) => item.id === pendingCommentId);
+    if (comment?.pageNumber === pageNum && store.activeCommentId === comment.id) {
+      scrollToComment(comment.id);
+    }
+  }
 }
 
 function detectBulletSeparators(chars: BaseCharRect[]): number[] {
@@ -889,9 +1010,10 @@ async function extractCharRects(
   version: number,
 ) {
   const content = await page.getTextContent();
-  if (version !== loadVersion) return;
+  if (version !== loadVersion || viewport.scale !== scale.value) return;
 
-  if (!searchReady.value && !metadataPageLabels?.[pageNum - 1]?.trim()) {
+  const needsIndex = !indexedPages.has(pageNum);
+  if (needsIndex && !metadataPageLabels?.[pageNum - 1]?.trim()) {
     const footer = readFooterCandidate(content.items, viewport);
     if (footer) footerCandidates.set(pageNum, footer);
   }
@@ -1093,7 +1215,12 @@ async function extractCharRects(
   //   );
   // }
 
-  if (!searchReady.value) indexSearchPage(pageNum, chars, viewport);
+  if (needsIndex) {
+    indexSearchPage(pageNum, chars, viewport);
+    indexedPages.add(pageNum);
+    if (footerCandidates.has(pageNum)) emitPageLabels();
+    searchReady.value = indexedPages.size === totalPages.value;
+  }
 }
 
 // ─── Zoom ─────────────────────────────────────────────────────────────
@@ -1112,22 +1239,31 @@ function zoomReset() {
   scale.value = 1.2;
 }
 
-let zoomRender = Promise.resolve();
-
-watch(scale, (renderScale) => {
+watch(scale, async (renderScale) => {
   const version = loadVersion;
-  zoomRender = zoomRender
-    .then(async () => {
-      if (version !== loadVersion || renderScale !== scale.value) return;
-      await renderAllPages(version, renderScale);
-      await nextTick();
-      if (version === loadVersion && renderScale === scale.value) {
-        scrollToSearchResult();
-      }
-    })
-    .catch((error) => {
-      if (version === loadVersion) console.error("PDF zoom error:", error);
-    });
+  const container = scrollContainer.value;
+  if (!container || loadingPdf.value) return;
+
+  const viewportTop = container.getBoundingClientRect().top;
+  const anchor = [...pageRefs.value.entries()].find(([, page]) =>
+    page.getBoundingClientRect().bottom > viewportTop,
+  );
+  const before = anchor?.[1].getBoundingClientRect();
+  const offset = before ? (viewportTop - before.top) / before.height : 0;
+  activeRender?.task.cancel();
+  failedPages.clear();
+  globalMouseUp();
+  if (!showForm.value) hlDrag.rects = [];
+
+  await nextTick();
+  if (version !== loadVersion || renderScale !== scale.value) return;
+  if (anchor) {
+    const bounds = anchor[1].getBoundingClientRect();
+    container.scrollTop += bounds.top - viewportTop + bounds.height * offset;
+  }
+  if (pendingCommentId) scrollToComment(pendingCommentId);
+  else if (searchResults.value.all[activeSearchIndex.value]) scrollToSearchResult();
+  else requestPageRender(anchor?.[0]);
 });
 
 // ─── Canvas pixel position ────────────────────────────────────────────
@@ -1476,34 +1612,29 @@ function handleAnnotationClick(id: string) {
 }
 
 function scrollToComment(id: string) {
-  const c = store.comments.find((c) => c.id === id);
+  const c = store.comments.find((c) => c.id === id && c.documentId === props.documentId);
   if (!c) return;
 
   const pageEl = pageRefs.value.get(c.pageNumber);
   const scrollEl = scrollContainer.value;
-  if (!pageEl || !scrollEl) return;
-
-  const pageSize = pageSizes.value.get(c.pageNumber);
-  if (!pageSize) {
-    // fallback kalau page belum kerender
-    pageEl.scrollIntoView({ behavior: "smooth", block: "center" });
+  if (!pageEl || !scrollEl) {
+    pendingCommentId = id;
     return;
   }
 
-  // hitung posisi Y anotasi di dalam halaman (dalam px)
-  // c.y adalah persentase dari atas halaman
-  const annotY = (c.y / 100) * pageSize.h;
-
-  // posisi halaman relatif terhadap scroll container
-  const containerRect = scrollEl.getBoundingClientRect();
   const pageRect = pageEl.getBoundingClientRect();
-  const pageTopRelative = pageRect.top - containerRect.top + scrollEl.scrollTop;
+  const containerRect = scrollEl.getBoundingClientRect();
+  const pageTop = pageRect.top - containerRect.top + scrollEl.scrollTop;
+  if (!pageReady(c.pageNumber)) {
+    pendingCommentId = id;
+    scrollEl.scrollTo({ top: pageTop - 80 });
+    retryPage(c.pageNumber);
+    return;
+  }
 
-  // target scroll: posisi anotasi di dalam halaman + sedikit padding atas
-  const PADDING = 80;
-  const targetY = pageTopRelative + annotY - PADDING;
-
-  scrollEl.scrollTo({ top: targetY, behavior: "smooth" });
+  const behavior = pendingCommentId ? "instant" : "smooth";
+  pendingCommentId = null;
+  scrollEl.scrollTo({ top: pageTop + (c.y / 100) * pageRect.height - 80, behavior });
 }
 
 function globalMouseUp() {
@@ -1551,6 +1682,7 @@ watch([() => props.pdfUrl, () => props.documentId], loadPdf);
         type="button"
         class="pdf-search-button"
         :disabled="!searchReady"
+        :title="!searchReady ? 'Menyiapkan pencarian seluruh PDF' : undefined"
         :aria-expanded="searchOpen"
         @click="searchOpen ? closeSearch() : openSearch()"
       >
@@ -1657,7 +1789,7 @@ watch([() => props.pdfUrl, () => props.documentId], loadPdf);
     >
       <div v-if="loadingPdf" class="pdf-loading">
         <div class="spinner" />
-        <p>Merender PDF…</p>
+        <p>Membuka PDF…</p>
       </div>
 
       <div v-show="!loadingPdf" class="pdf-pages">
@@ -1665,13 +1797,29 @@ watch([() => props.pdfUrl, () => props.documentId], loadPdf);
           v-for="pageNum in totalPages"
           :key="pageNum"
           :ref="(el) => setPageRef(el, pageNum)"
+          :data-pdf-page="pageNum"
+          :style="pageStyle(pageNum)"
+          :aria-busy="!pageReady(pageNum) && !failedPages.has(pageNum)"
           class="pdf-page-wrapper"
         >
           <!-- 1. Canvas -->
-          <canvas :ref="(el) => setCanvasRef(el, pageNum)" class="pdf-canvas" />
+          <canvas
+            v-show="pageReady(pageNum)"
+            :ref="(el) => setCanvasRef(el, pageNum)"
+            class="pdf-canvas"
+          />
+          <div v-if="!pageReady(pageNum)" class="pdf-page-placeholder">
+            <template v-if="failedPages.has(pageNum)">
+              Halaman {{ pageLabels[pageNum - 1] ?? pageNum }} gagal dimuat.
+              <button type="button" class="pdf-page-retry" @click="retryPage(pageNum)">
+                Coba lagi
+              </button>
+            </template>
+            <span v-else>Memuat halaman {{ pageLabels[pageNum - 1] ?? pageNum }}…</span>
+          </div>
 
           <div
-            v-if="searchResults.byPage.has(pageNum)"
+            v-if="pageReady(pageNum) && searchResults.byPage.has(pageNum)"
             class="pdf-search-layer highlight-layer"
             :style="layerSize(pageNum)"
             aria-hidden="true"
@@ -1691,7 +1839,7 @@ watch([() => props.pdfUrl, () => props.documentId], loadPdf);
           </div>
 
           <!-- 2. Saved highlight rects -->
-          <div class="highlight-layer" :style="layerSize(pageNum)">
+          <div v-if="pageReady(pageNum)" class="highlight-layer" :style="layerSize(pageNum)">
             <template
               v-for="comment in highlightCommentsForPage(pageNum)"
               :key="comment.id"
@@ -1739,7 +1887,7 @@ watch([() => props.pdfUrl, () => props.documentId], loadPdf);
           </div>
 
           <!-- 3. Live highlight preview while dragging -->
-          <div class="highlight-layer" :style="layerSize(pageNum)">
+          <div v-if="pageReady(pageNum)" class="highlight-layer" :style="layerSize(pageNum)">
             <template v-if="hlDrag.pageNum === pageNum && hlDrag.rects.length">
               <div
                 v-for="(rect, ri) in hlDrag.rects"
@@ -1752,6 +1900,7 @@ watch([() => props.pdfUrl, () => props.documentId], loadPdf);
 
           <!-- 4. Unified interaction overlay -->
           <div
+            v-if="pageReady(pageNum)"
             class="interact-overlay"
             :style="layerSize(pageNum)"
             :class="{
@@ -1971,6 +2120,7 @@ watch([() => props.pdfUrl, () => props.documentId], loadPdf);
 
 /* Scroll */
 .pdf-scroll {
+  overflow-anchor: none;
   flex: 1;
   overflow-y: auto;
   overflow-x: auto;
@@ -2032,6 +2182,21 @@ watch([() => props.pdfUrl, () => props.documentId], loadPdf);
 }
 .pdf-canvas {
   display: block;
+}
+.pdf-page-placeholder {
+  position: sticky;
+  top: 64px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+.pdf-page-retry {
+  cursor: pointer;
+  text-decoration: underline;
 }
 
 /* Layers */
