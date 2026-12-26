@@ -18,8 +18,8 @@ import { readFooterCandidate, resolvePageLabels } from "../utils/footerPageLabel
 import {
   formatHighlightQuote,
   type HighlightQuoteChar,
-  type HighlightQuoteLine,
 } from "../utils/highlightQuote";
+import { buildHighlightRows, selectHighlightFragments } from "../utils/highlightSelection";
 import type { AnnotationType, Rect } from "../types/comment/common.ts";
 import type {
   PdfComment,
@@ -356,9 +356,7 @@ function groupCharsIntoLines(
   return lines;
 }
 
-const pageCharRects = new Map<number, CharRect[]>();
-const pageColumns = new Map<number, ColumnInfo[]>();
-const pageLineGroups = new Map<number, TextLine[]>();
+const pageHighlightRows = new Map<number, ReturnType<typeof buildHighlightRows<CharRect>>>();
 
 type SearchPage = {
   text: string;
@@ -599,9 +597,7 @@ async function destroyPdf() {
   pageRefs.value.clear();
   pageSizes.value.clear();
 
-  pageCharRects.clear();
-  pageColumns.clear();
-  pageLineGroups.clear();
+  pageHighlightRows.clear();
 
   searchReady.value = false;
   searchPages.clear();
@@ -976,8 +972,6 @@ async function extractCharRects(
 
   const columns = detectColumns(tempChars);
 
-  pageColumns.set(pageNum, columns);
-
   for (const line of lines) {
     line.type = isFullWidthLine(line, columns) ? "full-width" : "column";
   }
@@ -1074,7 +1068,7 @@ async function extractCharRects(
     };
   });
 
-  pageLineGroups.set(pageNum, enrichedLines);
+  pageHighlightRows.set(pageNum, buildHighlightRows(enrichedLines));
 
   // console.log("========== ENRICHED LINE DEBUG ==========");
 
@@ -1099,20 +1093,7 @@ async function extractCharRects(
   //   );
   // }
 
-  pageCharRects.set(pageNum, chars);
   if (!searchReady.value) indexSearchPage(pageNum, chars, viewport);
-}
-
-function findColumnByX(pageNum: number, x: number): number {
-  const columns = pageColumns.get(pageNum);
-
-  if (!columns?.length) {
-    return 0;
-  }
-
-  const col = columns.find((c) => x >= c.left && x <= c.right);
-
-  return col?.id ?? 0;
 }
 
 // ─── Zoom ─────────────────────────────────────────────────────────────
@@ -1384,157 +1365,8 @@ type HitTestResult = {
   text: string;
 };
 
-function emptySelection(): {
-  rects: Array<{
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-  }>;
-  text: string;
-} {
-  return {
-    rects: [],
-    text: "",
-  };
-}
-
-function normalizeDrag(x1: number, y1: number, x2: number, y2: number) {
-  return {
-    startY: Math.min(y1, y2),
-    endY: Math.max(y1, y2),
-
-    startX: y1 <= y2 ? x1 : x2,
-    endX: y1 <= y2 ? x2 : x1,
-  };
-}
-
-function findHitLines(
-  pageLines: TextLine[],
-  startY: number,
-  endY: number,
-  snap: number = 3,
-): TextLine[] {
-  const hitLines = pageLines.filter((line) => {
-    const top = line.top - snap;
-    const bottom = line.bottom + snap;
-
-    return bottom >= startY && top <= endY;
-  });
-
-  // console.log("🔥 HIT LINES COUNT DEBUG", {
-  //   hitLineCount: hitLines.length,
-  //   startY,
-  //   endY,
-  //   snap,
-  // });
-
-  // console.table(
-  //   hitLines.map((line) => ({
-  //     id: line.id,
-  //     type: line.type,
-  //     top: Math.round(line.top),
-  //     bottom: Math.round(line.bottom),
-  //     expandedTop: Math.round(line.top - snap),
-  //     expandedBottom: Math.round(line.bottom + snap),
-  //     left: Math.round(line.left),
-  //     right: Math.round(line.right),
-  //     text: line.chars.map((c) => c.char).join(""),
-  //   })),
-  // );
-
-  return hitLines;
-}
-
-function filterEffectiveLines(
-  hitLines: TextLine[],
-  activeColumn: number,
-): TextLine[] {
-  return hitLines.filter((line) => {
-    if (line.type !== "column") return true;
-
-    return line.chars.some((ch) => ch.columnId === activeColumn);
-  });
-}
-
-function getCandidateChars(line: TextLine, activeColumn: number): CharRect[] {
-  if (line.type !== "column") {
-    return line.chars;
-  }
-
-  return line.chars.filter((ch) => ch.columnId === activeColumn);
-}
-
-function isCharSelected(
-  char: CharRect,
-  startX: number,
-  endX: number,
-  isSingle: boolean,
-  isFirst: boolean,
-  isLast: boolean,
-  hitLines: TextLine[],
-  candidateChars: CharRect[],
-  line: TextLine,
-  lineIdx: number,
-  activeColumn: number,
-): boolean {
-  const midX = char.x + char.w / 2;
-
-  const selLeft = Math.min(startX, endX);
-  const selRight = Math.max(startX, endX);
-
-  // console.log("SELECTION MODE", {
-  //   isSingle,
-  //   isFirst,
-  //   isLast,
-  //   hitLineCount: hitLines.length,
-  //   startX: Math.round(startX),
-  //   endX: Math.round(endX),
-  //   selLeft: Math.round(selLeft),
-  //   selRight: Math.round(selRight),
-  //   candidateChars: candidateChars.length,
-  // });
-
-  // console.log("🔥 FINAL CANDIDATE CHECK", {
-  //   lineId: line.id,
-  //   lineIdx,
-  //   isFirst,
-  //   isLast,
-  //   isSingle,
-  //   activeColumn,
-  //   candidateCount: candidateChars.length,
-  //   candidateText: candidateChars.map((c) => c.char).join(""),
-  // });
-
-  // console.log("========== BEFORE CHAR FILTER ==========");
-
-  // console.log({
-  //   lineId: line.id,
-  //   lineType: line.type,
-  //   candidateChars: candidateChars.length,
-  //   startX,
-  //   endX,
-  //   selLeft,
-  //   selRight,
-  // });
-
-  if (isSingle) {
-    return midX >= selLeft && midX <= selRight;
-  }
-
-  if (isFirst) {
-    return midX >= startX;
-  }
-
-  if (isLast) {
-    return midX <= endX;
-  }
-
-  return true;
-}
-
 function buildSelectionRect(
-  chars: CharRect[],
+  chars: readonly CharRect[],
   pageWidth: number,
   pageHeight: number,
 ): {
@@ -1565,360 +1397,18 @@ function hitTestCharRange(
   x2: number,
   y2: number,
 ): HitTestResult {
-  const DRAG_THRESHOLD = 3;
-
-  // const dragDistance = Math.sqrt(Math.pow(x2 - x1, 2) + Math.pow(y2 - y1, 2));
-  const dragDistance = Math.hypot(x2 - x1, y2 - y1);
-
-  // Click biasa → jangan lakukan text selection
-  if (dragDistance < DRAG_THRESHOLD) {
-    return emptySelection();
+  const size = pageSizes.value.get(pageNum);
+  const rows = pageHighlightRows.get(pageNum);
+  if (!size || !rows || Math.hypot(x2 - x1, y2 - y1) < 3) {
+    return { rects: [], text: "" };
   }
 
-  const allChars = pageCharRects.get(pageNum);
-
-  if (!allChars?.length) {
-    return emptySelection();
-  }
-
-  const s = pageSizes.value.get(pageNum);
-
-  if (!s) {
-    return emptySelection();
-  }
-
-  const pageLines = pageLineGroups.get(pageNum);
-
-  if (!pageLines?.length) {
-    return emptySelection();
-  }
-
-  // ------------------------------------------------------------
-  // Normalize drag direction
-  // ------------------------------------------------------------
-
-  const { startX, endX, startY, endY } = normalizeDrag(x1, y1, x2, y2);
-
-  // console.log("========== DRAG COORDINATE DEBUG ==========");
-
-  // console.table({
-  //   x1,
-  //   y1,
-  //   x2,
-  //   y2,
-  //   startX,
-  //   endX,
-  //   startY,
-  //   endY,
-  //   dragWidth: Math.abs(endX - startX),
-  //   dragHeight: Math.abs(endY - startY),
-  // });
-
-  const activeColumn = findColumnByX(pageNum, startX);
-
-  // console.log("🔥 ACTIVE COLUMN DEBUG", {
-  //   startX: Math.round(startX),
-  //   endX: Math.round(endX),
-  //   startY: Math.round(startY),
-  //   endY: Math.round(endY),
-  //   activeColumn,
-  // });
-
-  // console.log("🔥 ALL COLUMNS");
-
-  // console.table(
-  //   (pageColumns.get(pageNum) ?? []).map((col) => ({
-  //     id: col.id,
-  //     left: Math.round(col.left),
-  //     right: Math.round(col.right),
-  //     width: Math.round(col.right - col.left),
-  //   })),
-  // );
-
-  // ------------------------------------------------------------
-  // Find lines intersecting drag vertically
-  // ------------------------------------------------------------
-
-  const hitLines = findHitLines(pageLines, startY, endY);
-
-  // console.log("🔥🔥 HIT LINES DETAIL 🔥🔥");
-
-  // console.table(
-  //   hitLines.map((line, index) => ({
-  //     index,
-  //     id: line.id,
-  //     type: line.type,
-
-  //     top: Math.round(line.top),
-  //     bottom: Math.round(line.bottom),
-
-  //     left: Math.round(line.left),
-  //     right: Math.round(line.right),
-
-  //     charCount: line.chars.length,
-
-  //     columnIds: [...new Set(line.chars.map((ch) => ch.columnId))],
-
-  //     text: line.chars.map((ch) => ch.char).join(""),
-  //   })),
-  // );
-
-  // console.log("========== HIT TEST DEBUG ==========");
-
-  // console.log({
-  //   pageNum,
-  //   startX: Math.round(startX),
-  //   startY: Math.round(startY),
-  //   endX: Math.round(endX),
-  //   endY: Math.round(endY),
-  // });
-
-  // console.table(
-  //   hitLines.map((line) => ({
-  //     id: line.id,
-  //     type: line.type,
-  //     top: Math.round(line.top),
-  //     bottom: Math.round(line.bottom),
-  //     left: Math.round(line.left),
-  //     right: Math.round(line.right),
-  //     text: line.chars.map((c) => c.char).join(""),
-  //   })),
-  // );
-
-  if (hitLines.length === 0) {
-    return emptySelection();
-  }
-
-  // ------------------------------------------------------------
-  // Result
-  // ------------------------------------------------------------
-
-  const resultRects: SelectionHitRect[] = [];
-
-  const quoteLines: HighlightQuoteLine[] = [];
-
-  // ------------------------------------------------------------
-  // Process each hit line
-  // ------------------------------------------------------------
-
-  const effectiveLines = filterEffectiveLines(hitLines, activeColumn);
-
-  // console.log("🔥 EFFECTIVE LINES", {
-  //   activeColumn,
-  //   hitLineCount: hitLines.length,
-  //   effectiveLineCount: effectiveLines.length,
-  // });
-
-  // console.table(
-  //   effectiveLines.map((line) => ({
-  //     id: line.id,
-  //     type: line.type,
-  //     candidateCount:
-  //       line.type === "column"
-  //         ? line.chars.filter((ch) => ch.columnId === activeColumn).length
-  //         : line.chars.length,
-  //     text: line.chars
-  //       .filter((ch) =>
-  //         line.type === "column" ? ch.columnId === activeColumn : true,
-  //       )
-  //       .map((c) => c.char)
-  //       .join(""),
-  //   })),
-  // );
-
-  effectiveLines.forEach((line, lineIdx) => {
-    const isFirst = lineIdx === 0;
-    const isLast = lineIdx === effectiveLines.length - 1;
-    const isSingle = effectiveLines.length === 1;
-
-    // console.log("🔥 EFFECTIVE LINE STATE", {
-    //   lineIdx,
-    //   lineId: line.id,
-    //   effectiveLineCount: effectiveLines.length,
-    //   isFirst,
-    //   isLast,
-    //   isSingle,
-    // });
-
-    // console.log("🔥🔥 LINE SELECTION STATE 🔥🔥", {
-    //   lineIdx,
-    //   lineId: line.id,
-    //   text: line.chars.map((c) => c.char).join(""),
-    //   isFirst,
-    //   isLast,
-    //   isSingle,
-    //   startX: Math.round(startX),
-    //   endX: Math.round(endX),
-    //   startY: Math.round(startY),
-    //   endY: Math.round(endY),
-    // });
-
-    // ----------------------------------------------------------
-    // IMPORTANT:
-    //
-    // full-width line:
-    //   → use ALL chars from the line
-    //
-    // column line:
-    //   → only use chars from active column
-    // ----------------------------------------------------------
-
-    // console.log("PROCESS LINE", {
-    //   lineId: line.id,
-    //   lineType: line.type,
-    //   text: line.chars.map((c) => c.char).join(""),
-    //   startX: Math.round(startX),
-    //   endX: Math.round(endX),
-    // });
-
-    // console.table(
-    //   line.chars.map((ch) => ({
-    //     char: ch.char,
-    //     x: Math.round(ch.x),
-    //     right: Math.round(ch.x + ch.w),
-    //     midX: Math.round(ch.x + ch.w / 2),
-    //     columnId: ch.columnId,
-    //     lineId: ch.lineId,
-    //     lineType: ch.lineType,
-    //   })),
-    // );
-
-    const candidateChars = getCandidateChars(line, activeColumn);
-
-    // if (line.type === "column") {
-    //   console.log("COLUMN LINE FILTER", {
-    //     lineId: line.id,
-    //     activeColumn,
-    //     totalChars: line.chars.length,
-    //     columnIds: [...new Set(line.chars.map((ch) => ch.columnId))],
-    //   });
-
-    //   console.log("🔥 COLUMN CHARACTER POSITION DEBUG", {
-    //     lineId: line.id,
-    //     activeColumn,
-    //     startX: Math.round(startX),
-    //     endX: Math.round(endX),
-    //   });
-
-    //   console.table(
-    //     line.chars.map((ch) => ({
-    //       char: ch.char,
-    //       x: Math.round(ch.x),
-    //       right: Math.round(ch.x + ch.w),
-    //       midX: Math.round(ch.x + ch.w / 2),
-    //       columnId: ch.columnId,
-    //     })),
-    //   );
-
-    //   console.log("AFTER COLUMN FILTER", {
-    //     lineId: line.id,
-    //     activeColumn,
-    //     candidateChars: candidateChars.length,
-    //     text: candidateChars.map((c) => c.char).join(""),
-    //   });
-
-    //   console.log("🔥 CANDIDATE COLUMN DETAIL", {
-    //     lineId: line.id,
-    //     activeColumn,
-    //     candidateCount: candidateChars.length,
-    //     candidateColumnIds: [
-    //       ...new Set(candidateChars.map((ch) => ch.columnId)),
-    //     ],
-    //     text: candidateChars.map((ch) => ch.char).join(""),
-    //   });
-    // }
-
-    // ----------------------------------------------------------
-    // Filter chars horizontally
-    // ----------------------------------------------------------
-
-    // ============================================================
-    // FILTER CHARACTER
-    // ============================================================
-
-    const selected: CharRect[] = candidateChars.filter((ch) =>
-      isCharSelected(
-        ch,
-        startX,
-        endX,
-        isSingle,
-        isFirst,
-        isLast,
-        hitLines,
-        candidateChars,
-        line,
-        lineIdx,
-        activeColumn,
-      ),
-    );
-
-    // console.log("========== AFTER CHAR FILTER ==========");
-
-    // console.log({
-    //   candidateCount: candidateChars.length,
-    //   selectedCount: selected.length,
-    //   selectedText: selected.map((c) => c.char).join(""),
-    // });
-
-    // console.table(
-    //   selected.map((c) => ({
-    //     char: c.char,
-    //     x: Math.round(c.x),
-    //     right: Math.round(c.x + c.w),
-    //     midX: Math.round(c.x + c.w / 2),
-    //   })),
-    // );
-
-    if (selected.length === 0) {
-      return;
-    }
-
-    // ----------------------------------------------------------
-    // Build selection rectangle
-    // ----------------------------------------------------------
-
-    resultRects.push(buildSelectionRect(selected, s.w, s.h));
-
-    quoteLines.push({
-      chars: selected,
-      rowId: line.rowId,
-      columnId: line.type === "full-width" ? null : activeColumn,
-      top: line.top,
-      bottom: line.bottom,
-      left: line.left,
-    });
-  });
-
-  // console.log("========== HIT TEST RESULT ==========");
-
-  // console.log({
-  //   rectCount: resultRects.length,
-  //   text: formatHighlightQuote(quoteLines),
-  // });
-
-  // console.table(
-  //   resultRects.map((r, i) => ({
-  //     index: i,
-  //     x: Number(r.x.toFixed(2)),
-  //     y: Number(r.y.toFixed(2)),
-  //     width: Number(r.width.toFixed(2)),
-  //     height: Number(r.height.toFixed(2)),
-  //   })),
-  // );
-
-  // console.log("========== HIT TEST FINAL ==========");
-  // console.log({
-  //   text: formatHighlightQuote(quoteLines),
-  //   rectCount: resultRects.length,
-  //   resultRects,
-  // });
-
+  const selected = selectHighlightFragments(rows, x1, y1, x2, y2);
   return {
-    rects: resultRects,
-    text: formatHighlightQuote(quoteLines),
+    rects: selected.map(({ chars }) => buildSelectionRect(chars, size.w, size.h)),
+    text: formatHighlightQuote(selected),
   };
 }
-
 // ─── Form handlers ────────────────────────────────────────────────────
 async function handleFormSave(text: string) {
   // let comment: PdfComment;
