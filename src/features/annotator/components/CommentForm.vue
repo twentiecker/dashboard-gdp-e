@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, watch } from "vue";
-import { useCommentStore } from "../stores/comment.store";
 
 // const props = defineProps<{
 //   visible: boolean;
@@ -14,8 +13,6 @@ import { useCommentStore } from "../stores/comment.store";
 //   mode?: "create" | "edit";
 //   initialText?: string;
 // }>();
-
-const commentStore = useCommentStore();
 
 const props = withDefaults(
   defineProps<{
@@ -112,7 +109,6 @@ function handleSave() {
   if (!text.value.trim()) return;
   emit("save", text.value.trim());
   text.value = "";
-  commentStore.loadComments(commentStore.currentDocumentId as string);
 }
 
 function handleCancel() {

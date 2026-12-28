@@ -90,7 +90,7 @@ watch(
 const toast = ref({
   show: false,
   message: "",
-  type: "success" as "success" | "deleted" | "status",
+  type: "success" as "success" | "deleted" | "status" | "error",
 });
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -182,11 +182,20 @@ async function handleSetStatus(id: string, status: ReviewStatus) {
   }
 }
 
-const refreshComments = () => {
-  if (!store.currentDocumentId) return;
+const refreshComments = async () => {
+  const documentId = store.currentDocumentId;
+  if (!documentId) return;
 
-  store.loadComments(store.currentDocumentId);
-  showToast("Komentar diperbarui", "success");
+  try {
+    if (await store.loadComments(documentId)) {
+      showToast("Komentar diperbarui", "success");
+    }
+  } catch (error) {
+    if (store.currentDocumentId === documentId) {
+      showToast("Gagal memperbarui komentar", "error");
+    }
+    console.error(error);
+  }
 };
 </script>
 
@@ -366,7 +375,7 @@ const refreshComments = () => {
 
     <!-- Toast -->
     <Transition name="fade">
-      <div v-if="toast.show" class="toast" :class="toast.type">
+      <div v-if="toast.show" class="toast" :class="toast.type" role="status">
         <svg
           v-if="toast.type === 'deleted'"
           width="13"
@@ -380,7 +389,7 @@ const refreshComments = () => {
           <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
         </svg>
         <svg
-          v-else
+          v-else-if="toast.type !== 'error'"
           width="13"
           height="13"
           viewBox="0 0 24 24"

@@ -29,7 +29,9 @@ export const useCommentStore = defineStore("comment", () => {
   const comments = ref<RichComment[]>([]);
   const activeCommentId = ref<string | null>(null);
   const currentDocumentId = ref<string | null>(null);
-  let loadRequest = 0;
+  let documentVersion = 0;
+  let mutationVersion = 0;
+  let pendingLoad: Promise<boolean> | null = null;
   const filterStatus = ref<ReviewStatus | "all">("all");
 
   // dikelompokkan per halaman (asc), dalam halaman diurutkan terbaru dulu
@@ -80,25 +82,37 @@ export const useCommentStore = defineStore("comment", () => {
   }
 
   function clearComments() {
-    loadRequest++;
+    documentVersion++;
+    pendingLoad = null;
     currentDocumentId.value = null;
     activeCommentId.value = null;
     comments.value = [];
   }
 
-  async function loadComments(documentId: string) {
-    const request = ++loadRequest;
+  function loadComments(documentId: string): Promise<boolean> {
+    if (currentDocumentId.value !== documentId) clearComments();
     currentDocumentId.value = documentId;
-    const loaded = await service.getComments(documentId);
-    if (request !== loadRequest) return;
+    if (pendingLoad) return pendingLoad;
 
-    // migrasi komentar lama yang belum punya status
-    comments.value = (loaded as RichComment[]).map((c) => ({
-      ...c,
-      status: c.status ?? "pending",
-      statusHistory: c.statusHistory ?? [],
-    }));
-    // activeCommentId.value = null;
+    const version = documentVersion;
+    const revision = mutationVersion;
+    pendingLoad = service.getComments(documentId).then((loaded) => {
+      if (version !== documentVersion || revision !== mutationVersion) return false;
+
+      // migrasi komentar lama yang belum punya status
+      comments.value = loaded.map((c) => ({
+        ...c,
+        status: c.status ?? "pending",
+        statusHistory: c.statusHistory ?? [],
+      }));
+      if (!comments.value.some((c) => c.id === activeCommentId.value)) {
+        activeCommentId.value = null;
+      }
+      return true;
+    }).finally(() => {
+      if (version === documentVersion) pendingLoad = null;
+    });
+    return pendingLoad;
   }
 
   // async function addComment(comment: RichComment) {
@@ -109,9 +123,13 @@ export const useCommentStore = defineStore("comment", () => {
 
     // Konfigurasi API
     // const created = await createCommentApi(comment as PdfComment);
+    const version = documentVersion;
     const created = await service.createComment(payload);
 
-    comments.value.push(created);
+    if (version === documentVersion && currentDocumentId.value === payload.documentId) {
+      mutationVersion++;
+      if (!comments.value.some((c) => c.id === created.id)) comments.value.push(created);
+    }
     // comments.value.push(created as RichComment);
 
     return created;
@@ -126,7 +144,10 @@ export const useCommentStore = defineStore("comment", () => {
 
     // Konfigurasi API
     // await deleteCommentApi(id);
+    const version = documentVersion;
     await service.deleteComment(id);
+    if (version !== documentVersion) return;
+    mutationVersion++;
     comments.value = comments.value.filter((c) => c.id !== id);
     if (activeCommentId.value === id) {
       activeCommentId.value = null;
@@ -136,7 +157,10 @@ export const useCommentStore = defineStore("comment", () => {
   async function updateComment(id: string, text: string) {
     // Konfigurasi API
     // const updated = await updateCommentApi(id, text);
+    const version = documentVersion;
     const updated = await service.updateComment(id, text);
+    if (version !== documentVersion) return;
+    mutationVersion++;
     const index = comments.value.findIndex((c) => c.id === id);
     if (index >= 0) {
       comments.value[index] = updated as RichComment;
@@ -161,17 +185,18 @@ export const useCommentStore = defineStore("comment", () => {
     // await persistComments(comment.documentId);
 
     // Konfigurasi API
-    const index = comments.value.findIndex((c) => c.id === id);
-    const currStatus =
-      comments.value[index].statusHistory[
-        comments.value[index].statusHistory.length - 1
-      ]?.status;
+    const comment = comments.value.find((c) => c.id === id);
+    if (!comment) return;
+    const currStatus = comment.statusHistory[comment.statusHistory.length - 1]?.status;
 
     if (currStatus === status) return;
 
     // const updated = await updateCommentStatusApi(id, status);
+    const version = documentVersion;
     const updated = await service.updateCommentStatus(id, status);
-
+    if (version !== documentVersion) return;
+    mutationVersion++;
+    const index = comments.value.findIndex((c) => c.id === id);
     if (index !== -1) {
       comments.value[index] = updated;
     }

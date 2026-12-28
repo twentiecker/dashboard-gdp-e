@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, onBeforeUnmount } from "vue";
+import { ref, watch, onMounted, onBeforeUnmount } from "vue";
 import { useRoute } from "vue-router";
 import AppHeader from "./components/AppHeader.vue";
 import PdfViewer from "./components/PdfViewer.vue";
@@ -12,23 +12,74 @@ const commentStore = useCommentStore();
 const documentStore = useDocumentStore();
 const isSidebarOpen = ref(true);
 const pageLabels = ref<(string | null)[]>([]);
+const commentPollInterval = 5000;
+let commentPollTimer: number | undefined;
+let commentsReady = false;
+let documentLoadVersion = 0;
+
+async function refreshComments() {
+  const documentId = commentStore.currentDocumentId;
+  if (!documentId || window.document.hidden) return;
+  try {
+    await commentStore.loadComments(documentId);
+  } catch (error) {
+    console.error("Gagal memperbarui komentar", error);
+  }
+}
+
+function stopCommentPolling() {
+  window.clearInterval(commentPollTimer);
+  commentPollTimer = undefined;
+}
+
+function startCommentPolling() {
+  if (!commentsReady || window.document.hidden || commentPollTimer !== undefined) return;
+  commentPollTimer = window.setInterval(refreshComments, commentPollInterval);
+}
+
+function handleVisibilityChange() {
+  if (window.document.hidden) {
+    stopCommentPolling();
+  } else if (commentsReady) {
+    void refreshComments();
+    startCommentPolling();
+  }
+}
 
 async function loadDocument() {
+  const version = ++documentLoadVersion;
+  commentsReady = false;
+  stopCommentPolling();
   const id = route.params.documentId;
   pageLabels.value = [];
   commentStore.clearComments();
   if (typeof id !== "string") return;
 
   await documentStore.loadDocument(id);
-  const document = documentStore.document;
-  if (document?.id === id) {
-    await commentStore.loadComments(document.documentId);
+  const pdf = documentStore.document;
+  if (version !== documentLoadVersion || pdf?.id !== id) return;
+
+  try {
+    await commentStore.loadComments(pdf.documentId);
+  } catch (error) {
+    console.error("Gagal memuat komentar", error);
   }
+  if (version !== documentLoadVersion) return;
+
+  commentsReady = true;
+  startCommentPolling();
 }
 
 watch(() => route.params.documentId, loadDocument, { immediate: true });
 
+onMounted(() => {
+  window.document.addEventListener("visibilitychange", handleVisibilityChange);
+});
+
 onBeforeUnmount(() => {
+  documentLoadVersion++;
+  window.document.removeEventListener("visibilitychange", handleVisibilityChange);
+  stopCommentPolling();
   documentStore.clearDocument();
   commentStore.clearComments();
 });
