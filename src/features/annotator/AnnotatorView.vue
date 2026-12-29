@@ -138,6 +138,7 @@ onBeforeUnmount(() => {
         <Transition name="slide-sidebar">
           <CommentSidebar
             v-if="isSidebarOpen"
+            class="review-sidebar"
             :document-id="documentStore.document.documentId"
             :is-member="documentStore.document.canReview"
             :page-labels="pageLabels"
@@ -159,8 +160,18 @@ onBeforeUnmount(() => {
 .app-body {
   display: flex;
   flex: 1;
+  min-height: 0;
   overflow: hidden;
   position: relative;
+}
+
+@media (max-width: 680px) {
+  .app-body > .review-sidebar {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(var(--sidebar-width), calc(100% - 24px));
+    z-index: 20;
+  }
 }
 
 .state-screen {

@@ -20,8 +20,10 @@
           <line x1="8" y1="17" x2="12" y2="17" />
         </svg>
       </div>
-      <span class="doc-title">{{ title }}</span>
+      <span class="doc-title" :title="title">{{ title }}</span>
     </div>
+
+    <div id="annotator-toolbar" class="header-tools" />
 
     <div class="header-right">
       <div v-if="commentCount > 0" class="comment-badge">
@@ -30,6 +32,7 @@
       <button
         class="sidebar-toggle"
         :class="{ active: isSidebarOpen }"
+        :aria-expanded="isSidebarOpen"
         @click="$emit('toggle-sidebar')"
         :title="isSidebarOpen ? 'Hide sidebar' : 'Show sidebar'"
       >
@@ -66,12 +69,12 @@ defineEmits<{
 
 <style scoped>
 .app-header {
-  height: var(--header-height);
+  min-height: var(--header-height);
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-border);
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
   align-items: center;
-  justify-content: space-between;
   padding: 0 20px;
   gap: 16px;
   flex-shrink: 0;
@@ -79,10 +82,24 @@ defineEmits<{
 }
 
 .header-left {
+  grid-column: 1;
+  grid-row: 1;
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
+}
+
+.header-tools {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.header-tools:empty {
+  display: none;
 }
 
 .logo {
@@ -116,6 +133,9 @@ defineEmits<{
 }
 
 .header-right {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -158,5 +178,22 @@ defineEmits<{
   background: var(--color-text);
   border-color: var(--color-text);
   color: white;
+}
+
+@media (max-width: 900px) {
+  .app-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 12px;
+    padding: 8px 12px;
+  }
+
+  .header-right {
+    grid-column: 2;
+  }
+
+  .header-tools {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
 }
 </style>

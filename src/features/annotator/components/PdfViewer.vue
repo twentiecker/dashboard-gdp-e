@@ -1683,118 +1683,122 @@ watch([() => props.pdfUrl, () => props.documentId], loadPdf);
 
 <template>
   <div class="pdf-viewer-wrapper">
-    <!-- Toolbar -->
-    <div class="toolbar" @keydown.esc="handleSearchEscape">
-      <ZoomControls
-        :scale="scale"
-        @zoom-in="zoomIn"
-        @zoom-out="zoomOut"
-        @zoom-reset="zoomReset"
-      />
-
-      <button
-        ref="searchButton"
-        type="button"
-        class="pdf-search-button"
-        :disabled="!searchReady"
-        :title="!searchReady ? 'Menyiapkan pencarian seluruh PDF' : undefined"
-        :aria-expanded="searchOpen"
-        @click="searchOpen ? closeSearch() : openSearch()"
-      >
-        <i class="pi pi-search" aria-hidden="true" />
-        Cari dalam PDF
-      </button>
-
-      <div
-        v-if="searchOpen"
-        ref="searchPanel"
-        class="pdf-search-panel"
-        role="search"
-      >
-        <input
-          ref="searchInput"
-          v-model="searchQuery"
-          type="text"
-          aria-label="Cari dalam PDF"
-          placeholder="Kata atau frasa"
-          autocomplete="off"
-          @keydown="handleSearchKey"
+    <Teleport defer to="#annotator-toolbar">
+      <div class="toolbar" role="group" aria-label="Toolbar Annotator" @keydown.esc="handleSearchEscape">
+        <ZoomControls
+          :scale="scale"
+          @zoom-in="zoomIn"
+          @zoom-out="zoomOut"
+          @zoom-reset="zoomReset"
         />
-        <button
-          type="button"
-          aria-label="Hasil sebelumnya"
-          title="Hasil sebelumnya (Shift+Enter)"
-          :disabled="!searchCount"
-          @click="moveSearchResult(-1)"
-        >
-          <i class="pi pi-chevron-up" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          aria-label="Hasil berikutnya"
-          title="Hasil berikutnya (Enter)"
-          :disabled="!searchCount"
-          @click="moveSearchResult(1)"
-        >
-          <i class="pi pi-chevron-down" aria-hidden="true" />
-        </button>
-        <button type="button" aria-label="Tutup pencarian" @click="closeSearch()">
-          <i class="pi pi-times" aria-hidden="true" />
-        </button>
-        <span class="pdf-search-status" role="status">{{ searchMessage }}</span>
-      </div>
 
-      <div v-if="status !== 'FINISHED'" class="mode-toggle">
-        <button
-          class="mode-btn"
-          :class="{ active: mode === 'area' }"
-          @click="setMode('area')"
-        >
-          <svg
-            width="13"
-            height="13"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
+        <div class="pdf-search-anchor">
+          <button
+            ref="searchButton"
+            type="button"
+            class="pdf-search-button"
+            :disabled="!searchReady"
+            :title="searchReady ? 'Cari dalam PDF' : 'Menyiapkan pencarian seluruh PDF'"
+            aria-label="Cari dalam PDF"
+            :aria-expanded="searchOpen"
+            @click="searchOpen ? closeSearch() : openSearch()"
           >
-            <rect x="3" y="3" width="18" height="18" rx="2" />
-          </svg>
-          Area
-        </button>
-        <button
-          class="mode-btn"
-          :class="{ active: mode === 'highlight' }"
-          @click="setMode('highlight')"
-        >
-          <svg
-            width="13"
-            height="13"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
+            <i class="pi pi-search" aria-hidden="true" />
+            <span>Cari dalam PDF</span>
+          </button>
+
+          <div
+            v-if="searchOpen"
+            ref="searchPanel"
+            class="pdf-search-panel"
+            role="search"
           >
-            <path
-              d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"
+            <input
+              ref="searchInput"
+              v-model="searchQuery"
+              type="text"
+              aria-label="Cari dalam PDF"
+              placeholder="Kata atau frasa"
+              autocomplete="off"
+              @keydown="handleSearchKey"
             />
-            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-          </svg>
-          Highlight
-        </button>
-      </div>
+            <button
+              type="button"
+              aria-label="Hasil sebelumnya"
+              title="Hasil sebelumnya (Shift+Enter)"
+              :disabled="!searchCount"
+              @click="moveSearchResult(-1)"
+            >
+              <i class="pi pi-chevron-up" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label="Hasil berikutnya"
+              title="Hasil berikutnya (Enter)"
+              :disabled="!searchCount"
+              @click="moveSearchResult(1)"
+            >
+              <i class="pi pi-chevron-down" aria-hidden="true" />
+            </button>
+            <button type="button" aria-label="Tutup pencarian" @click="closeSearch()">
+              <i class="pi pi-times" aria-hidden="true" />
+            </button>
+            <span class="pdf-search-status" role="status">{{ searchMessage }}</span>
+          </div>
+        </div>
 
-      <span v-if="status !== 'FINISHED'" class="toolbar-hint">
-        {{
-          mode === "area"
-            ? "Drag untuk menandai area"
-            : "Drag teks untuk highlight"
-        }}
-      </span>
-    </div>
+        <div v-if="status !== 'FINISHED'" class="mode-toggle">
+          <button
+            class="mode-btn"
+            :class="{ active: mode === 'area' }"
+            @click="setMode('area')"
+          >
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            >
+              <rect x="3" y="3" width="18" height="18" rx="2" />
+            </svg>
+            Area
+          </button>
+          <button
+            class="mode-btn"
+            :class="{ active: mode === 'highlight' }"
+            @click="setMode('highlight')"
+          >
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path
+                d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"
+              />
+              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+            </svg>
+            Highlight
+          </button>
+        </div>
+
+        <span v-if="status !== 'FINISHED'" class="toolbar-hint">
+          {{
+            mode === "area"
+              ? "Drag untuk menandai area"
+              : "Drag teks untuk highlight"
+          }}
+        </span>
+      </div>
+    </Teleport>
 
     <!-- PDF scroll area -->
     <div
@@ -1998,6 +2002,7 @@ watch([() => props.pdfUrl, () => props.documentId], loadPdf);
 <style scoped>
 .pdf-viewer-wrapper {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -2013,16 +2018,15 @@ watch([() => props.pdfUrl, () => props.documentId], loadPdf);
 
 /* Toolbar */
 .toolbar {
-  position: absolute;
-  top: 14px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 100;
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
-  max-width: calc(100% - 24px);
+  max-width: 100%;
   white-space: nowrap;
+}
+.pdf-search-anchor {
+  position: relative;
 }
 .pdf-search-button,
 .pdf-search-panel {
@@ -2034,18 +2038,19 @@ watch([() => props.pdfUrl, () => props.documentId], loadPdf);
   font-size: 12px;
 }
 .pdf-search-button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   height: 34px;
   padding: 0 10px;
   cursor: pointer;
 }
-.pdf-search-button i {
-  margin-right: 4px;
-}
 .pdf-search-panel {
   position: absolute;
+  z-index: 1;
   top: calc(100% + 8px);
   left: 0;
-  width: min(100%, 320px);
+  width: min(320px, calc(100vw - 32px));
   display: grid;
   grid-template-columns: minmax(0, 1fr) repeat(3, 28px);
   align-items: center;
@@ -2079,7 +2084,7 @@ watch([() => props.pdfUrl, () => props.documentId], loadPdf);
 .pdf-search-status:empty {
   display: none;
 }
-@media (max-width: 850px) {
+@media (max-width: 1050px) {
   .toolbar-hint {
     display: none;
   }
@@ -2089,6 +2094,20 @@ watch([() => props.pdfUrl, () => props.documentId], loadPdf);
     justify-content: center;
     flex-wrap: wrap;
     gap: 4px;
+  }
+  .pdf-search-anchor {
+    position: static;
+  }
+  .pdf-search-button {
+    width: 34px;
+    justify-content: center;
+  }
+  .pdf-search-button span {
+    display: none;
+  }
+  .pdf-search-panel {
+    left: 50%;
+    transform: translateX(-50%);
   }
 }
 .mode-toggle {
@@ -2126,6 +2145,11 @@ watch([() => props.pdfUrl, () => props.documentId], loadPdf);
   background: var(--color-text);
   color: white;
 }
+@media (max-width: 480px) {
+  .mode-btn {
+    padding: 0 8px;
+  }
+}
 .toolbar-hint {
   font-size: 11px;
   color: var(--color-text-muted);
@@ -2144,18 +2168,10 @@ watch([() => props.pdfUrl, () => props.documentId], loadPdf);
   flex: 1;
   overflow-y: auto;
   overflow-x: auto;
-  padding: 64px 24px 40px;
+  padding: 20px 24px 40px;
 }
 .pdf-scroll.search-open {
-  padding-top: 132px;
-}
-@media (max-width: 480px) {
-  .pdf-scroll {
-    padding-top: 96px;
-  }
-  .pdf-scroll.search-open {
-    padding-top: 168px;
-  }
+  padding-top: 76px;
 }
 .pdf-loading {
   display: flex;
