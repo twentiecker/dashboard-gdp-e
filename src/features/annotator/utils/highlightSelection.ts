@@ -515,6 +515,59 @@ function groupWrappedTableCaptions<T extends Glyph>(rows: Row<T>[], pageWidth: n
   return captions;
 }
 
+function groupPageNumberLists<T extends Glyph>(
+  rows: Row<T>[],
+  pageWidth: number,
+  blocks: Map<number, number>,
+) {
+  const entryEnd = /[.\u2024\u2026](?:\s*[.\u2024\u2026]){4,}\s*(?:\d{1,4}|[ivxlcdm]{1,7})\s*$/iu;
+  const heading = /^\s*DAFTAR\s*(?:ISI|GAMBAR|TABEL|LAMPIRAN)\s*$/iu;
+  const text = rows.map((row) => row.chars.map((char) => char.char).join(""));
+  const entries = rows.flatMap((row, index) => {
+    const last = row.chars[row.chars.length - 1];
+    const right = last.x + last.w;
+    return right - row.chars[0].x >= pageWidth * 0.52 && entryEnd.test(text[index])
+      ? [{ index, right }] : [];
+  });
+  for (let i = 0; i < entries.length;) {
+    const first = entries[i++];
+    const firstRow = rows[first.index];
+    const height = firstRow.bottom - firstRow.top;
+    let last = first;
+    const nextEntryFits = ({ index, right }: typeof first) => {
+      const rowDistance = index - last.index;
+      // A wrapped entry can become one tall row at low zoom and lose
+      // its recognizable dot sequence while neighboring entries still agree.
+      return rowDistance <= 3 &&
+        rows[index].top - rows[last.index].top <= height * (rowDistance + 4) &&
+        Math.abs(right - first.right) <= height;
+    };
+
+    let count = 1;
+    while (i < entries.length && nextEntryFits(entries[i])) {
+      last = entries[i++];
+      count++;
+    }
+    if (count < 3) continue;
+
+    let start = first.index;
+    for (let j = first.index - 1; j >= Math.max(0, first.index - 3); j--) {
+      if (firstRow.top - rows[j].top > height * 8) break;
+      if (heading.test(text[j])) {
+        start = j;
+        break;
+      }
+    }
+
+    // A title and its right-aligned page number are one entry, including
+    // wrapped titles and line breaks between groups of entries.
+    for (let index = start; index <= last.index; index++) {
+      rows[index].gutter = null;
+      blocks.set(index, start);
+    }
+  }
+}
+
 export function buildHighlightRows<T extends Glyph>(
   fragments: readonly Fragment<T>[],
   pageWidth: number,
@@ -719,13 +772,14 @@ export function buildHighlightRows<T extends Glyph>(
   connectChartBesideProse(rows, pageWidth, connectedChartRows);
   connectProseAtColumnEdges(rows, connectedChartRows);
   const singleChartRows = findSingleChartRows(rows, pageWidth);
-  const tableCaptions = groupWrappedTableCaptions(rows, pageWidth);
+  const fullWidthBlocks = groupWrappedTableCaptions(rows, pageWidth);
+  groupPageNumberLists(rows, pageWidth, fullWidthBlocks);
 
   let region = 0;
   for (const [i, row] of rows.entries()) {
     const previous = rows[i - 1];
-    const caption = tableCaptions.get(i);
-    if (previous && (caption !== tableCaptions.get(i - 1) || (caption === undefined && (
+    const block = fullWidthBlocks.get(i);
+    if (previous && (block !== fullWidthBlocks.get(i - 1) || (block === undefined && (
       singleChartRows.has(i - 1) !== singleChartRows.has(i) ||
       (previous.gutter === null) !== (row.gutter === null) ||
       (row.gutter !== null && !connectedChartRows.has(i) && !adjacent(previous, row))
