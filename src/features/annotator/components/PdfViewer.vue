@@ -1345,6 +1345,19 @@ const pendingArea = ref<SelectionRect | null>(null);
 const pendingHighlight = ref<HighlightRange | null>(null);
 const formAnchor = ref({ x: 0, y: 0, w: 0, h: 0 });
 
+function openAddNote(selection: SelectionRect) {
+  const canvas = canvasRefs.value.get(selection.pageNumber);
+  if (!canvas) return;
+  const bounds = canvas.getBoundingClientRect();
+  formAnchor.value = {
+    x: bounds.left + (selection.x / 100) * bounds.width,
+    y: bounds.top + (selection.y / 100) * bounds.height,
+    w: (selection.width / 100) * bounds.width,
+    h: (selection.height / 100) * bounds.height,
+  };
+  showForm.value = true;
+}
+
 // ─── Mouse handlers ───────────────────────────────────────────────────
 function onMouseDown(e: MouseEvent, pageNum: number) {
   if (showForm.value || e.button !== 0) return;
@@ -1429,16 +1442,7 @@ function onMouseUp(e: MouseEvent, pageNum: number) {
       height: (rawH / s.h) * 100,
     };
     pendingHighlight.value = null;
-
-    const canvas = canvasRefs.value.get(pageNum)!;
-    const cr = canvas.getBoundingClientRect();
-    formAnchor.value = {
-      x: cr.left + x / (canvas.width / cr.width),
-      y: cr.top + y / (canvas.height / cr.height),
-      w: rawW,
-      h: rawH,
-    };
-    showForm.value = true;
+    openAddNote(pendingArea.value);
   } else {
     if (!hlDrag.active || hlDrag.pageNum !== pageNum) return;
     hlDrag.active = false;
@@ -1458,7 +1462,6 @@ function onMouseUp(e: MouseEvent, pageNum: number) {
       return;
     }
 
-    const s = pageSizes.value.get(pageNum)!;
     const allX = result.rects.flatMap((r) => [r.x, r.x + r.width]);
     const allY = result.rects.flatMap((r) => [r.y, r.y + r.height]);
 
@@ -1482,22 +1485,8 @@ function onMouseUp(e: MouseEvent, pageNum: number) {
     // });
 
     pendingArea.value = null;
-
-    // Form anchor: first rect in viewport coords
-    const first = result.rects[0];
-    const canvas = canvasRefs.value.get(pageNum)!;
-    const cr = canvas.getBoundingClientRect();
-    const scX = cr.width / canvas.width;
-    const scY = cr.height / canvas.height;
-    formAnchor.value = {
-      x: cr.left + (first.x / 100) * s.w * scX,
-      y: cr.top + (first.y / 100) * s.h * scY,
-      w: (first.width / 100) * s.w * scX,
-      h: (first.height / 100) * s.h * scY,
-    };
-
     if (props.status === "FINISHED") return;
-    showForm.value = true;
+    openAddNote(pendingHighlight.value);
   }
 }
 
@@ -1978,6 +1967,11 @@ watch([() => props.pdfUrl, () => props.documentId], loadPdf);
               v-if="areaDrag.active && areaDrag.pageNum === pageNum"
               class="selection-rect"
               :style="areaDragStyle"
+            />
+            <div
+              v-else-if="showForm && pendingArea?.pageNumber === pageNum"
+              class="selection-rect"
+              :style="pctStyle(pendingArea)"
             />
           </div>
         </div>

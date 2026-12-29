@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, nextTick, watch } from "vue";
+import { ref, computed, nextTick, watch, onMounted, onUnmounted } from "vue";
 
 // const props = defineProps<{
 //   visible: boolean;
@@ -40,10 +40,16 @@ const emit = defineEmits<{
 
 const text = ref("");
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
+const cardRef = ref<HTMLElement | null>(null);
+const createPosition = ref<{ left: number; top: number } | null>(null);
+const dragging = ref(false);
+let drag: { pointerId: number; offsetX: number; offsetY: number } | null = null;
 
 const CARD_WIDTH = 300;
 const CARD_HEIGHT_BASE = 185;
 const CARD_HEIGHT_WITH_PREVIEW = 220;
+const VIEWPORT_PADDING = 16;
+const ANCHOR_GAP = 10;
 
 const truncatedSelectedText = computed(() => {
   if (!props.selectedText) return "";
@@ -53,6 +59,14 @@ const truncatedSelectedText = computed(() => {
 });
 
 const cardStyle = computed(() => {
+  if (props.mode === "create" && createPosition.value) {
+    return {
+      left: createPosition.value.left + "px",
+      top: createPosition.value.top + "px",
+      width: CARD_WIDTH + "px",
+    };
+  }
+
   const cardH = props.selectedText
     ? CARD_HEIGHT_WITH_PREVIEW
     : CARD_HEIGHT_BASE;
@@ -72,6 +86,80 @@ const cardStyle = computed(() => {
     width: `${CARD_WIDTH}px`,
   };
 });
+
+function clampPosition(left: number, top: number, width: number, height: number) {
+  return {
+    left: Math.max(VIEWPORT_PADDING, Math.min(left, window.innerWidth - width - VIEWPORT_PADDING)),
+    top: Math.max(VIEWPORT_PADDING, Math.min(top, window.innerHeight - height - VIEWPORT_PADDING)),
+  };
+}
+
+function placeCreateCard() {
+  const card = cardRef.value;
+  if (!props.visible || props.mode !== "create" || !card) return;
+  const width = card.offsetWidth;
+  const height = card.offsetHeight;
+  if (createPosition.value) {
+    const { left, top } = createPosition.value;
+    createPosition.value = clampPosition(left, top, width, height);
+    return;
+  }
+
+  const { anchorX: x, anchorY: y, anchorWidth, anchorHeight } = props;
+  const right = x + anchorWidth;
+  const bottom = y + anchorHeight;
+  const candidates = [
+    { left: x, top: bottom + ANCHOR_GAP },
+    { left: right + ANCHOR_GAP, top: y },
+    { left: x - width - ANCHOR_GAP, top: y },
+    { left: x, top: y - height - ANCHOR_GAP },
+  ];
+  let bestOverlap = Infinity;
+  for (const candidate of candidates) {
+    const position = clampPosition(candidate.left, candidate.top, width, height);
+    const overlapWidth = Math.max(0, Math.min(right, position.left + width) - Math.max(x, position.left));
+    const overlapHeight = Math.max(0, Math.min(bottom, position.top + height) - Math.max(y, position.top));
+    const overlap = overlapWidth * overlapHeight;
+    if (overlap >= bestOverlap) continue;
+    createPosition.value = position;
+    bestOverlap = overlap;
+    if (overlap === 0) break;
+  }
+}
+
+function startDrag(event: PointerEvent) {
+  if (props.mode !== "create" || event.button !== 0 || drag || !createPosition.value) return;
+  const header = event.currentTarget as HTMLElement;
+  event.preventDefault();
+  event.stopPropagation();
+  header.setPointerCapture(event.pointerId);
+  drag = {
+    pointerId: event.pointerId,
+    offsetX: event.clientX - createPosition.value.left,
+    offsetY: event.clientY - createPosition.value.top,
+  };
+  dragging.value = true;
+}
+
+function moveDrag(event: PointerEvent) {
+  const card = cardRef.value;
+  if (!card || drag?.pointerId !== event.pointerId) return;
+  createPosition.value = clampPosition(
+    event.clientX - drag.offsetX,
+    event.clientY - drag.offsetY,
+    card.offsetWidth,
+    card.offsetHeight,
+  );
+}
+
+function endDrag(event: PointerEvent) {
+  if (drag?.pointerId !== event.pointerId) return;
+  drag = null;
+  dragging.value = false;
+}
+
+onMounted(() => window.addEventListener("resize", placeCreateCard));
+onUnmounted(() => window.removeEventListener("resize", placeCreateCard));
 
 const formTitle = computed(() =>
   props.mode === "edit" ? "Edit Note" : "Add Note",
@@ -95,12 +183,16 @@ const buttonLabel = computed(() =>
 watch(
   () => props.visible,
   async (v) => {
+    drag = null;
+    dragging.value = false;
     if (v) {
       text.value = props.initialText ?? "";
+      createPosition.value = null;
 
       await nextTick();
 
-      textareaRef.value?.focus();
+      placeCreateCard();
+      textareaRef.value?.focus({ preventScroll: props.mode === "create" });
     }
   },
 );
@@ -119,8 +211,24 @@ function handleCancel() {
 
 <template>
   <Transition name="slide-up">
-    <div v-if="visible" class="comment-form-card" :style="cardStyle">
-      <div class="form-header">
+    <div
+      v-if="visible"
+      ref="cardRef"
+      class="comment-form-card"
+      :class="{ 'create-card': mode === 'create' }"
+      :style="cardStyle"
+    >
+      <div
+        class="form-header"
+        :class="{ 'drag-handle': mode === 'create', dragging }"
+        :title="mode === 'create' ? 'Drag to move note' : undefined"
+        @pointerdown="startDrag"
+        @pointermove="moveDrag"
+        @pointerup="endDrag"
+        @pointercancel="endDrag"
+        @lostpointercapture="endDrag"
+      >
+        <i v-if="mode === 'create'" class="pi pi-arrows-alt drag-icon" aria-hidden="true" />
         <span class="form-label">{{ formTitle }}</span>
         <span class="page-chip">Page {{ pageNumber }}</span>
       </div>
@@ -177,6 +285,37 @@ function handleCancel() {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.create-card {
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
+
+.create-card > * {
+  flex-shrink: 0;
+}
+
+.drag-handle {
+  justify-content: flex-start;
+  gap: 8px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.drag-handle.dragging {
+  cursor: grabbing;
+}
+
+.drag-handle .page-chip {
+  margin-left: auto;
+}
+
+.drag-icon {
+  font-size: 12px;
+  color: var(--color-text-muted);
 }
 
 .form-label {
