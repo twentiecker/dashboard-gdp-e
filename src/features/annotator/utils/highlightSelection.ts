@@ -18,7 +18,7 @@ function adjacent<T extends Glyph>(upper: Row<T>, lower: Row<T>) {
   return lower.top - upper.top <= height * 2.4;
 }
 
-function gaps<T extends Glyph>(row: Row<T>): Gap[] {
+function gaps<T extends Glyph>(row: Row<T>, minimumWidth = 1.25): Gap[] {
   const em = row.bottom - row.top;
   const chars = row.chars;
   const result: Gap[] = [];
@@ -29,11 +29,209 @@ function gaps<T extends Glyph>(row: Row<T>): Gap[] {
     const previous = chars[i - 1];
     const left = previous.x + previous.w;
     const right = chars[i].x;
-    if (right - left >= em * 1.25 && left - first >= em * 2 && last.x + last.w - right >= em * 2) {
+    if (right - left >= em * minimumWidth && left - first >= em * 2 && last.x + last.w - right >= em * 2) {
       result.push({ left, right });
     }
   }
   return result;
+}
+
+function confirmLocalGutters<T extends Glyph>(rows: Row<T>[]) {
+  const bulletSpans = rows.map((row) => row.chars.flatMap((char, index) => {
+    const next = row.chars[index + 1];
+    if (!next || !/^[\u0084•▪◦‣●✓✔]$/u.test(char.char)) return [];
+    // Keep an indented list marker attached to the following text.
+    return next.x - char.x <= (row.bottom - row.top) * 2.4
+      ? [{ left: char.x, right: next.x }]
+      : [];
+  }));
+  const candidates = rows.map((row, index) => gaps(row, 0.45).filter((gap) =>
+    !bulletSpans[index].some((span) => span.left <= gap.left && gap.right <= span.right),
+  ));
+  const scores = rows.map(() => 0);
+
+  function crossesText(index: number, gutter: number) {
+    return bulletSpans[index].some(({ left, right }) => left < gutter && gutter < right) ||
+      rows[index].chars.some((char) => char.x < gutter && char.x + char.w > gutter);
+  }
+
+  for (const [index, row] of rows.entries()) {
+    const height = row.bottom - row.top;
+    const leftMargin = row.chars[0].x;
+    const last = row.chars[row.chars.length - 1];
+    for (const gap of candidates[index]) {
+      if (gap.left - leftMargin < height * 5 || last.x + last.w - gap.right < height * 5) continue;
+
+      // A heading may start before its prose margin. Try both edges and
+      // the middle so the surrounding rows can establish a common boundary.
+      const inset = Math.min(height * 0.35, (gap.right - gap.left) / 3);
+      for (const gutter of [gap.left + inset, (gap.left + gap.right) / 2, gap.right - inset]) {
+        confirmCandidate(index, gap, gutter, height, leftMargin);
+      }
+    }
+  }
+
+  function confirmCandidate(index: number, gap: Gap, gutter: number, height: number, leftMargin: number) {
+    let support = 1;
+    let clearance = Math.min(gap.right - gap.left, height * 2);
+    let first = index;
+    let end = index;
+
+    for (const direction of [-1, 1]) {
+      let unsupported = 0;
+      for (let offset = 1; offset <= 6; offset++) {
+        const next = index + offset * direction;
+        const neighbor = rows[next];
+        if (!neighbor || !adjacent(rows[Math.min(next, next - direction)], rows[Math.max(next, next - direction)])) break;
+        if (crossesText(next, gutter)) break;
+
+        const alignedGap = candidates[next].find((candidate) =>
+          candidate.left < gutter && gutter < candidate.right &&
+          (Math.abs(candidate.right - gap.right) <= height * 0.65 ||
+            Math.abs(candidate.left - gap.left) <= height * 0.65) &&
+          Math.abs(neighbor.chars[0].x - leftMargin) <= height * 2.2,
+        );
+        if (!alignedGap) {
+          if (++unsupported > 2) break;
+          continue;
+        }
+
+        unsupported = 0;
+        support++;
+        clearance += Math.min(alignedGap.right - alignedGap.left, height * 2);
+        first = Math.min(first, next);
+        end = Math.max(end, next);
+      }
+    }
+
+    // A few justified word spaces can align by accident. Require a
+    // sustained edge before overriding the more conservative row rules.
+    if (support < 4) return;
+    const score = support + clearance / (height * support * 2);
+    for (let i = first; i <= end; i++) {
+      if (score <= scores[i]) continue;
+      scores[i] = score;
+      rows[i].gutter = gutter;
+    }
+  }
+
+  // Carry the confirmed boundary onto aligned headings or short lines at
+  // the edge of a block, provided the glyphs leave that boundary open.
+  for (const [index, row] of rows.entries()) {
+    if (scores[index]) continue;
+    for (const neighborIndex of [index - 1, index + 1]) {
+      if (!scores[neighborIndex]) continue;
+      const neighbor = rows[neighborIndex];
+      const gutter = neighbor.gutter;
+      if (gutter === null) continue;
+      if (!adjacent(rows[Math.min(index, neighborIndex)], rows[Math.max(index, neighborIndex)])) continue;
+      if (crossesText(index, gutter)) continue;
+      const height = row.bottom - row.top;
+      const aligned = [false, true].some((rightSide) => {
+        const start = row.chars.find((char) => (char.x >= gutter) === rightSide);
+        const other = neighbor.chars.find((char) => (char.x >= gutter) === rightSide);
+        return start && other && Math.abs(start.x - other.x) <= height * 2.2;
+      });
+      if (!aligned) continue;
+      row.gutter = gutter;
+      break;
+    }
+  }
+
+  // A short last line opposite a heading or bullet may have neither of
+  // the prose edges used to confirm a candidate. Recover its boundary
+  // from the nearest confirmed rows on both sides.
+  for (let index = 1; index < rows.length - 1; index++) {
+    if (rows[index].gutter !== null || rows[index - 1].gutter === null) continue;
+    const start = index - 1;
+    let end = index;
+    while (end < rows.length && rows[end].gutter === null && end - index < 3) end++;
+    const above = rows[start].gutter;
+    const below = rows[end]?.gutter;
+    const height = rows[index].bottom - rows[index].top;
+    if (above === null || below == null || Math.abs(above - below) > height) continue;
+
+    const span = rows.slice(start, end + 1);
+    if (!span.every((row, i) => !i || adjacent(span[i - 1], row))) continue;
+    const reference = (above + below) / 2;
+    const probes = [reference, ...candidates.slice(index, end).flatMap((gaps) =>
+      gaps.map(({ left, right }) => Math.max(left + height * 0.15, Math.min(reference, right - height * 0.15))),
+    )];
+    const gutter = probes
+      .filter((x) => Math.abs(x - reference) <= height * 1.6)
+      .sort((a, b) => Math.abs(a - reference) - Math.abs(b - reference))
+      .find((x) => span.every((_, offset) => !crossesText(start + offset, x)));
+    if (gutter === undefined) continue;
+    for (let i = index; i < end; i++) rows[i].gutter = gutter;
+  }
+
+  function hasProseOnBothSides(row: Row<T>, gutter: number) {
+    const height = row.bottom - row.top;
+    return [false, true].every((rightSide) => {
+      const chars = row.chars.filter((char) => (char.x >= gutter) === rightSide);
+      const last = chars[chars.length - 1];
+      return last && last.x + last.w - chars[0].x >= height * 5 &&
+        chars.filter((char) => /\p{L}/u.test(char.char)).length >= 16;
+    });
+  }
+
+  // Chart captions, ticks and legends can occupy both columns without
+  // supplying aligned prose rows or regular vertical spacing.
+  const proseRows = rows.map((row, i) =>
+    scores[i] > 0 && row.gutter !== null && hasProseOnBothSides(row, row.gutter),
+  );
+  function hasMatchingProseNeighbor(index: number, gutter: number) {
+    return [index - 1, index + 1].some((i) => {
+      if (!proseRows[i]) return false;
+      const neighbor = rows[i];
+      return neighbor.gutter !== null &&
+        adjacent(rows[Math.min(i, index)], rows[Math.max(i, index)]) &&
+        Math.abs(neighbor.gutter - gutter) <= rows[index].bottom - rows[index].top;
+    });
+  }
+  const connected = new Set<number>();
+  let previousAnchor = -1;
+  for (const [index, row] of rows.entries()) {
+    const gutter = row.gutter;
+    if (!proseRows[index] || gutter === null || !hasMatchingProseNeighbor(index, gutter)) continue;
+    const start = previousAnchor;
+    previousAnchor = index;
+    if (start < 0 || index - start < 4) continue;
+    const upper = rows[start];
+    const upperGutter = upper.gutter;
+    const height = Math.max(row.bottom - row.top, upper.bottom - upper.top);
+    if (upperGutter === null || Math.abs(upperGutter - gutter) > height * 2 ||
+        row.top - upper.bottom > height * 34) continue;
+
+    const span = rows.slice(start, index + 1);
+    if (!span.some((line, i) => line.gutter === null || (i > 0 && !adjacent(span[i - 1], line)))) continue;
+
+    const reference = (upperGutter + gutter) / 2;
+    let open: Gap[] = [{ left: reference - height * 1.6, right: reference + height * 1.6 }];
+    for (const [offset, line] of span.entries()) {
+      const occupied = [...line.chars.map((char) => ({ left: char.x, right: char.x + char.w })),
+        ...bulletSpans[start + offset]];
+      for (const ink of occupied) {
+        open = open.flatMap((gap) => {
+          if (ink.right <= gap.left || ink.left >= gap.right) return [gap];
+          return [
+            { left: gap.left, right: ink.left },
+            { left: ink.right, right: gap.right },
+          ].filter(({ left, right }) => right - left >= height * 0.15);
+        });
+        if (!open.length) break;
+      }
+      if (!open.length) break;
+    }
+    // A continuous line crossing the corridor marks a real layout break.
+    const corridor = open.reduce<Gap | undefined>((best, gap) =>
+      !best || gap.right - gap.left > best.right - best.left ? gap : best, undefined);
+    if (!corridor) continue;
+    const boundary = (corridor.left + corridor.right) / 2;
+    for (let i = start + 1; i < index; i++) rows[i].gutter = boundary;
+    for (let i = start + 1; i <= index; i++) connected.add(i);
+  }
+  return connected;
 }
 
 function chartGaps<T extends Glyph>(row: Row<T>) {
@@ -57,8 +255,269 @@ function chartGaps<T extends Glyph>(row: Row<T>) {
   return result;
 }
 
+function findSingleChartRows<T extends Glyph>(rows: Row<T>[], pageWidth: number) {
+  const text = rows.map((row) => row.chars.map((char) => char.char).join(""));
+  const isTick = (line: string) => /^\s*[−+\-]?\s*\d+(?:[.,]\d+)?\s*%\s*$/u.test(line);
+  const chartRows = new Set<number>();
+  const midpoint = pageWidth / 2;
+
+  for (let start = 0; start < rows.length; start++) {
+    if (!isTick(text[start]) || (start > 0 && isTick(text[start - 1]))) continue;
+    const axis = rows[start];
+    const height = axis.bottom - axis.top;
+    const leftSide = axis.chars[0].x < midpoint;
+    const sameSide = (row: Row<T>) => row.chars.every((char) =>
+      leftSide ? char.x + char.w <= midpoint : char.x >= midpoint,
+    );
+
+    let next = start + 1;
+    while (next < rows.length && isTick(text[next]) &&
+           rows[next].top - rows[next - 1].top <= height * 5 &&
+           Math.abs(rows[next].chars[0].x - axis.chars[0].x) <= height * 2) next++;
+    if (next - start < 4) continue;
+
+    let hasQuarterLabels = false;
+    for (let index = next; index < rows.length; index++) {
+      const row = rows[index];
+      if (row.top - axis.top > height * 55 || !sameSide(row)) break;
+      hasQuarterLabels ||= /Q[1-4]\s*\/\s*\d{2}/iu.test(text[index]);
+      const caption = /^\s*Gambar\s*\d+\s*/iu.exec(text[index]);
+      if (!caption || !hasQuarterLabels) continue;
+      if (!rows.slice(start, next).every(sameSide)) break;
+
+      const captionX = row.chars[caption[0].length]?.x ?? row.chars[0].x;
+      let end = index;
+      while (end + 1 < rows.length && sameSide(rows[end + 1]) &&
+             adjacent(rows[end], rows[end + 1]) &&
+             Math.abs(rows[end + 1].chars[0].x - captionX) <= height) end++;
+
+      for (let i = start; i <= end; i++) {
+        rows[i].gutter = null;
+        chartRows.add(i);
+      }
+      start = end;
+      break;
+    }
+  }
+  return chartRows;
+}
+
+function connectChartBesideProse<T extends Glyph>(
+  rows: Row<T>[],
+  pageWidth: number,
+  connected: Set<number>,
+) {
+  const midpoint = pageWidth / 2;
+  const step = pageWidth * 0.01;
+  const offsets = [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5];
+  const tick = /^\s*[−+\-]?\s*\d+(?:[.,]\d+)?\s*%?\s*$/u;
+  const quarter = /Q[1-4]\s*\/\s*\d{2}/iu;
+  const caption = /^\s*Gambar\s*\d+\s*/iu;
+  const text = (chars: readonly T[]) => chars.map((char) => char.char).join("");
+
+  if (!rows.some((row) => /Gambar/iu.test(text(row.chars)))) return;
+  const matches: { first: number; start: number; end: number; gutter: number }[] = [];
+  for (const offset of offsets) {
+    const gutter = midpoint + offset * step;
+    const sides = rows.map((row) => ({
+      left: row.chars.filter((char) => char.x < gutter),
+      right: row.chars.filter((char) => char.x >= gutter),
+      blocked: row.chars.some((char, i) => {
+        const next = row.chars[i + 1];
+        const end = next && /^[\u0084•▪◦‣●✓✔]$/u.test(char.char) &&
+          next.x - char.x <= (row.bottom - row.top) * 2.4
+          ? next.x : char.x + char.w;
+        return char.x < gutter && end > gutter;
+      }),
+    }));
+    for (const side of ["left", "right"] as const) {
+      const opposite = side === "left" ? "right" : "left";
+      const chartText = sides.map((row) => text(row[side]));
+      const axisStarts = sides.map((row, i) => {
+        const chars = row[side];
+        const height = rows[i].bottom - rows[i].top;
+        const end = chars.findIndex((char, j) =>
+          j > 0 && char.x - chars[j - 1].x - chars[j - 1].w > height * 1.1,
+        );
+        const run = end < 0 ? chars : chars.slice(0, end);
+        return tick.test(text(run)) ? (chars[0]?.x ?? null) : null;
+      });
+
+      for (let start = 0; start < rows.length; start++) {
+        const axisX = axisStarts[start];
+        if (axisX === null || sides[start].blocked) continue;
+        const height = rows[start].bottom - rows[start].top;
+        let hits = 0;
+        let prose = 0;
+        let hasQuarters = false;
+
+        for (let i = start; i < rows.length; i++) {
+          if (sides[i].blocked || rows[i].top - rows[start].top > height * 34) break;
+          const x = axisStarts[i];
+          if (x !== null && Math.abs(x - axisX) <= height * 1.5) hits++;
+          if (!hasQuarters && (text(sides[i][opposite]).match(/\p{L}/gu)?.length ?? 0) >= 16) prose++;
+          hasQuarters ||= quarter.test(chartText[i]);
+          const heading = caption.exec(chartText[i]);
+          if (!heading) continue;
+          if (!hasQuarters || hits < 4 || prose < 4) break;
+
+          const captionX = sides[i][side][heading[0].length]?.x ?? sides[i][side][0].x;
+          let end = i;
+          while (end + 1 < rows.length && !sides[end + 1].blocked &&
+                 adjacent(rows[end], rows[end + 1]) &&
+                 Math.abs((sides[end + 1][side][0]?.x ?? Infinity) - captionX) <= height) end++;
+          // Keep the text leading into the chart in the same column when
+          // its rows still leave the confirmed boundary clear.
+          let first = start;
+          while (first > 0 && !sides[first - 1].blocked &&
+                 adjacent(rows[first - 1], rows[first]) &&
+                 (rows[first - 1].gutter !== null || sides[first - 1][opposite].length > 0)) first--;
+          matches.push({ first, start, end, gutter });
+          start = end;
+          break;
+        }
+      }
+    }
+  }
+
+  // Prefer the boundary that remains open through the most preceding
+  // rows, since chart labels often leave a wider gap than the prose.
+  matches.sort((a, b) => (b.end - b.first) - (a.end - a.first));
+  const assigned = new Set<number>();
+  const accepted: typeof matches = [];
+  for (const match of matches) {
+    const { start, end, gutter } = match;
+    if (accepted.some((chart) => start <= chart.end && chart.start <= end)) continue;
+    accepted.push(match);
+    for (let index = start; index <= end; index++) {
+      rows[index].gutter = gutter;
+      assigned.add(index);
+      if (index > start) connected.add(index);
+    }
+  }
+
+  // Extend into the prose only after every chart has claimed its own rows.
+  // With stacked charts, a lead-in can overlap the preceding caption.
+  for (const { first, start, gutter } of accepted) {
+    for (let index = start - 1; index >= first; index--) {
+      if (assigned.has(index)) {
+        const previousGutter = rows[index].gutter;
+        if (previousGutter !== null &&
+            Math.abs(previousGutter - gutter) <= rows[index + 1].bottom - rows[index + 1].top) {
+          connected.add(index + 1);
+        }
+        break;
+      }
+      rows[index].gutter = gutter;
+      assigned.add(index);
+      connected.add(index + 1);
+    }
+  }
+}
+
+function connectProseAtColumnEdges<T extends Glyph>(rows: Row<T>[], connected: Set<number>) {
+  const detected = rows.map((row) => row.gutter);
+  const repaired = new Set<number>();
+  function proseStarts(row: Row<T>, gutter: number) {
+    return [false, true].map((right) => {
+      const letters = row.chars.filter((char) => (char.x >= gutter) === right && /\p{L}/u.test(char.char));
+      return letters.length >= 4 ? letters[0].x : null;
+    });
+  }
+
+  for (let index = 0; index < rows.length - 1; index++) {
+    const gutter = detected[index];
+    const next = detected[index + 1];
+    const height = rows[index].bottom - rows[index].top;
+    if (gutter === null || next === null || Math.abs(gutter - next) > height ||
+        !adjacent(rows[index], rows[index + 1])) continue;
+    const margins = rows.slice(index, index + 2).map((row) => proseStarts(row, gutter));
+    if ([0, 1].some((side) => margins.every((starts) => starts[side] === null))) continue;
+
+    for (const direction of [-1, 1]) {
+      let previous = direction < 0 ? index : index + 1;
+      let previousMargins = margins[direction < 0 ? 0 : 1];
+      for (let current = previous + direction; rows[current]; current += direction) {
+        const row = rows[current];
+        const em = Math.max(height, row.bottom - row.top);
+        const distance = Math.abs(row.top - rows[previous].top);
+        if (distance > em * 2.8 || repaired.has(current)) break;
+        const existing = row.gutter;
+        if (existing !== null && Math.abs(existing - gutter) <= em &&
+            distance <= em * 2.4) break;
+
+        // A glyph or a list marker and its text may span a candidate boundary.
+        const splitText = row.chars.some((char, i) => {
+          const following = row.chars[i + 1];
+          const end = following && /^[\u0084•▪◦‣●✓✔]$/u.test(char.char) &&
+            following.x - char.x <= em * 2.4 ? following.x : char.x + char.w;
+          return char.x < gutter && end > gutter;
+        });
+        if (splitText) break;
+        const starts = proseStarts(row, gutter);
+        const sides = [false, true].map((right) => row.chars.some((char) => (char.x >= gutter) === right));
+        const aligned = starts.some((start, side) => start !== null &&
+          [previousMargins, ...margins].some((reference) =>
+            reference[side] !== null && Math.abs(start - reference[side]) <= em * 3.2,
+          ));
+        if (!aligned || (sides.every(Boolean) && starts.some((start) => start === null))) break;
+        if (sides.every(Boolean) && !gaps(row, 0.45).some((gap) => gap.left <= gutter && gutter <= gap.right)) break;
+
+        if (existing === null || Math.abs(existing - gutter) > em) {
+          row.gutter = gutter;
+          repaired.add(current);
+        }
+        connected.add(Math.max(current, previous));
+        previous = current;
+        previousMargins = starts;
+      }
+    }
+  }
+}
+
+function groupWrappedTableCaptions<T extends Glyph>(rows: Row<T>[], pageWidth: number) {
+  const captions = new Map<number, number>();
+  for (let start = 0; start + 1 < rows.length; start++) {
+    const title = rows[start];
+    const first = title.chars[0];
+    const last = title.chars[title.chars.length - 1];
+    const right = last.x + last.w;
+    if (right - first.x < pageWidth * 0.5) continue;
+    const prefix = /^\s*Tabel\s*\d+(?:[.-]\d+)*\s*/iu.exec(title.chars.map((char) => char.char).join(""));
+    if (!prefix) continue;
+    const textStart = title.chars[prefix[0].length];
+    if (!textStart) continue;
+
+    const height = title.bottom - title.top;
+    let end = start;
+    for (let i = start + 1; i < rows.length; i++) {
+      const row = rows[i];
+      const lineHeight = row.bottom - row.top;
+      const lineStart = row.chars[0].x;
+      const lineLast = row.chars[row.chars.length - 1];
+      if (row.top - rows[end].top > height * 1.65 ||
+          Math.abs(lineHeight - height) > height * 0.3 ||
+          Math.abs(lineStart - textStart.x) > height ||
+          lineLast.x + lineLast.w > right + height ||
+          gaps(row, 1.75).length > 0) break;
+      end = i;
+    }
+    if (end === start) continue;
+
+    // The hanging indent belongs to the title even when the grid below
+    // would give that short line a column boundary.
+    for (let i = start; i <= end; i++) {
+      rows[i].gutter = null;
+      captions.set(i, start);
+    }
+    start = end;
+  }
+  return captions;
+}
+
 export function buildHighlightRows<T extends Glyph>(
   fragments: readonly Fragment<T>[],
+  pageWidth: number,
 ): Row<T>[] {
   const rows: Row<T>[] = [];
   for (const fragment of fragments) {
@@ -75,7 +534,7 @@ export function buildHighlightRows<T extends Glyph>(
   }
 
   for (const row of rows) row.chars = [...row.chars].sort((a, b) => a.x - b.x);
-  const gapsByRow = rows.map(gaps);
+  const gapsByRow = rows.map((row) => gaps(row));
   const confidence = rows.map(() => 0);
 
   // A gutter needs repeated evidence from nearby rows with aligned right text.
@@ -256,13 +715,21 @@ export function buildHighlightRows<T extends Glyph>(
     }
   }
 
+  const connectedChartRows = confirmLocalGutters(rows);
+  connectChartBesideProse(rows, pageWidth, connectedChartRows);
+  connectProseAtColumnEdges(rows, connectedChartRows);
+  const singleChartRows = findSingleChartRows(rows, pageWidth);
+  const tableCaptions = groupWrappedTableCaptions(rows, pageWidth);
+
   let region = 0;
   for (const [i, row] of rows.entries()) {
     const previous = rows[i - 1];
-    if (previous && (
+    const caption = tableCaptions.get(i);
+    if (previous && (caption !== tableCaptions.get(i - 1) || (caption === undefined && (
+      singleChartRows.has(i - 1) !== singleChartRows.has(i) ||
       (previous.gutter === null) !== (row.gutter === null) ||
-      (row.gutter !== null && !adjacent(previous, row))
-    )) region++;
+      (row.gutter !== null && !connectedChartRows.has(i) && !adjacent(previous, row))
+    )))) region++;
     row.region = region;
   }
   return rows;
@@ -280,6 +747,33 @@ function nearestRow<T extends Glyph>(rows: readonly Row<T>[], y: number) {
   return best;
 }
 
+function nearestColumnGlyph<T extends Glyph>(rows: readonly Row<T>[], rowIndex: number, x: number, y: number) {
+  const origin = rows[rowIndex];
+  if (origin.gutter === null) return null;
+  let closest: { index: number; column: number } | null = null;
+  let distance = Infinity;
+  for (let index = Math.max(0, rowIndex - 2); index <= Math.min(rows.length - 1, rowIndex + 2); index++) {
+    const row = rows[index];
+    const gutter = row.gutter;
+    if (row.region !== origin.region || gutter === null) continue;
+    const height = row.bottom - row.top;
+    const dy = Math.abs(y - (row.top + row.bottom) / 2);
+    if (dy > height * 1.35 && index !== rowIndex) continue;
+    for (const fragment of row.fragments) {
+      for (const char of fragment.chars) {
+        const center = char.x + char.w / 2;
+        if ((center >= gutter) !== (x >= gutter)) continue;
+        const dx = Math.max(char.x - x, x - char.x - char.w, 0);
+        const score = dy * dy + Math.min(dx, height * 2) ** 2;
+        if (score >= distance) continue;
+        distance = score;
+        closest = { index, column: Number(center >= gutter) };
+      }
+    }
+  }
+  return closest;
+}
+
 export function selectHighlightFragments<T extends Glyph>(
   rows: readonly Row<T>[],
   x1: number,
@@ -288,10 +782,12 @@ export function selectHighlightFragments<T extends Glyph>(
   y2: number,
 ) {
   if (!rows.length) return [];
-  const originIndex = nearestRow(rows, y1);
+  const nearestOrigin = nearestRow(rows, y1);
+  const anchor = nearestColumnGlyph(rows, nearestOrigin, x1, y1);
+  const originIndex = anchor?.index ?? nearestOrigin;
   const targetIndex = nearestRow(rows, y2);
   const origin = rows[originIndex];
-  const columnId = origin.gutter === null ? null : Number(x1 >= origin.gutter);
+  const columnId = anchor?.column ?? (origin.gutter === null ? null : Number(x1 >= origin.gutter));
   const first = Math.min(originIndex, targetIndex);
   const last = Math.max(originIndex, targetIndex);
   const forward = originIndex <= targetIndex;

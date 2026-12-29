@@ -15,7 +15,7 @@ export type HighlightQuoteLine = {
   left: number;
 };
 
-const bulletMarker = /^[\u0084•▪◦‣●]/u;
+const bulletMarker = /^[\u0084•▪◦‣●✓✔]/u;
 
 function joinRowFragments(lines: readonly HighlightQuoteLine[]) {
   const rows: (HighlightQuoteLine & { chars: HighlightQuoteChar[] })[] = [];

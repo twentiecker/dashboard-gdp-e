@@ -822,7 +822,7 @@ async function renderPage(pageNum: number, version: number, renderScale: number)
 }
 
 function detectBulletSeparators(chars: BaseCharRect[]): number[] {
-  const BULLET_CHARS = ["\x84", "•", "▪", "◦", "‣"];
+  const BULLET_CHARS = ["\x84", "•", "▪", "◦", "‣", "✓", "✔"];
 
   const bullets = chars.filter((c) => BULLET_CHARS.includes(c.char));
 
@@ -1019,6 +1019,7 @@ async function extractCharRects(
   }
 
   const tempChars: BaseCharRect[] = [];
+  const textRuns: { text: string; x: number; y: number; w: number; h: number; start: number; end: number }[] = [];
 
   const measurer = document.createElement("canvas").getContext("2d")!;
   let spaceBeforeItem = false;
@@ -1054,7 +1055,13 @@ async function extractCharRects(
 
     measurer.font = `${itemH}px sans-serif`;
 
-    const str = ti.str;
+    // Some PDFs expose the check mark as "9" in a dingbat font.
+    const font = ti.str.trim() === "9" && page.commonObjs.has(ti.fontName)
+      ? page.commonObjs.get(ti.fontName)
+      : null;
+    const str = font && /wingdings|dingbats|webdings/i.test(font.name ?? "")
+      ? ti.str.replace("9", "✓")
+      : ti.str;
 
     const cumWidths = [0];
 
@@ -1069,6 +1076,7 @@ async function extractCharRects(
     const scale2canvas =
       measuredTotal > 0 ? itemW / measuredTotal : itemW / str.length;
 
+    const start = tempChars.length;
     for (let i = 0; i < str.length; i++) {
       const charX = itemX + cumWidths[i] * scale2canvas;
 
@@ -1086,11 +1094,29 @@ async function extractCharRects(
       });
       spaceBeforeItem = false;
     }
+    textRuns.push({ text: str, x: itemX, y: itemY, w: itemW, h: itemH, start, end: tempChars.length });
   }
 
-  const bulletSeparators = detectBulletSeparators(tempChars);
+  // Some PDFs carry a wide heading text run over the body text. A real
+  // heading on its own row does not overlap the prose glyphs.
+  const overlappingHeadingChars = new Set<number>();
+  const proseRuns = textRuns.filter((run) => /\p{Ll}{2}/u.test(run.text));
+  for (const heading of textRuns) {
+    if (heading.w < viewport.width * 0.25 || /\p{Ll}/u.test(heading.text) ||
+        (heading.text.match(/\p{Lu}/gu)?.length ?? 0) < 12) continue;
+    let overlapWidth = 0;
+    for (const prose of proseRuns) {
+      const overlapHeight = Math.min(heading.y + heading.h, prose.y + prose.h) - Math.max(heading.y, prose.y);
+      if (overlapHeight < Math.min(heading.h, prose.h) * 0.6) continue;
+      overlapWidth += Math.max(0, Math.min(heading.x + heading.w, prose.x + prose.w) - Math.max(heading.x, prose.x));
+    }
+    if (overlapWidth < heading.h * 4) continue;
+    for (let index = heading.start; index < heading.end; index++) overlappingHeadingChars.add(index);
+  }
+  const highlightChars = tempChars.filter((_, index) => !overlappingHeadingChars.has(index));
+  const bulletSeparators = detectBulletSeparators(highlightChars);
 
-  const lines = groupCharsIntoLines(tempChars, bulletSeparators);
+  const lines = groupCharsIntoLines(highlightChars, bulletSeparators);
 
   const columns = detectColumns(tempChars);
 
@@ -1190,7 +1216,7 @@ async function extractCharRects(
     };
   });
 
-  pageHighlightRows.set(pageNum, buildHighlightRows(enrichedLines));
+  pageHighlightRows.set(pageNum, buildHighlightRows(enrichedLines, viewport.width));
 
   // console.log("========== ENRICHED LINE DEBUG ==========");
 
