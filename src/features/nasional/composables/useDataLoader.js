@@ -9,6 +9,15 @@ export function useDataLoader({ chartStore, staticComponent, staticMeasure, comp
   const provinceOptions = ref([]);
   const pdbIndicatorOptions = ref([]);
   const cards = ref([]);
+  const indicatorSearch = ref("");
+  const searchTerms = computed(() => normalizeTextKey(indicatorSearch.value).split(" ").filter(Boolean));
+  const filteredCards = computed(() => {
+    if (!searchTerms.value.length) return cards.value;
+    return cards.value.filter((card) => {
+      const text = normalizeTextKey([card.indicatorName, card.kode, card.groupCode].join(" "));
+      return searchTerms.value.every((term) => text.includes(term));
+    });
+  });
   const activeStaticDataset = ref(null);
   const dynamicIndicatorUnitMap = ref({});
   const isLoadingCards = ref(false);
@@ -73,11 +82,11 @@ export function useDataLoader({ chartStore, staticComponent, staticMeasure, comp
       const staticDataset = toChartDataset(data.pdbChart);
       chartStore.clearAllCompareConfigs();
       renderTracker.reset();
-      renderTracker.expect("cards", datasets.length);
+      cards.value = datasets;
+      renderTracker.expect("cards", filteredCards.value.length);
       renderTracker.expect("leftChart", datasets.length ? 1 : 0);
       renderTracker.expect("rightChart", staticDataset ? 1 : 0);
       staticComponent.value = String(selected.kode);
-      cards.value = datasets;
       dynamicIndicatorUnitMap.value = Object.fromEntries(datasets.flatMap((dataset) => [
         [dataset.kode, dataset.satuan],
         [`name:${normalizeTextKey(dataset.deskripsi)}`, dataset.satuan],
@@ -139,7 +148,7 @@ export function useDataLoader({ chartStore, staticComponent, staticMeasure, comp
 
   return {
     activeMappedSource, activeStaticDataset, cards, dynamicIndicatorUnitMap,
-    filteredPdbIndicatorOptions, globalComponentOptions, isLoadingCards, loadError,
+    filteredCards, indicatorSearch, filteredPdbIndicatorOptions, globalComponentOptions, isLoadingCards, loadError,
     provinceOptions, loadActiveStaticDataset, reloadBySelectedComponent, resetAllDataState,
   };
 }

@@ -148,6 +148,8 @@ const {
   activeMappedSource,
   dynamicIndicatorUnitMap,
   cards,
+  filteredCards,
+  indicatorSearch,
   isLoadingCards,
   loadError,
   filteredPdbIndicatorOptions,
@@ -167,6 +169,12 @@ const {
 });
 
 const isInitializing = ref(true);
+const indicatorSearchInput = ref(null);
+
+function clearIndicatorSearch() {
+  indicatorSearch.value = "";
+  indicatorSearchInput.value?.focus();
+}
 
 const primaryDataset = computed(() => chartStore.selectedDataset?.[0] ?? null);
 
@@ -1990,12 +1998,37 @@ watch(
       />
     </div>
 
-    <div
-      class="h-full w-[340px] max-w-[380px] min-w-[280px] shrink-0 overflow-y-auto overflow-x-hidden"
+    <aside
+      class="flex h-full w-[340px] max-w-[380px] min-w-[280px] shrink-0 flex-col"
+      aria-label="Daftar indikator"
     >
-      <div class="flex flex-col gap-1">
+      <div class="flex shrink-0 gap-2 border-b border-gray-500/30 p-2" role="search" aria-label="Indikator Nasional">
+        <input
+          ref="indicatorSearchInput"
+          v-model="indicatorSearch"
+          type="search"
+          class="standalone-filter-control min-w-0 flex-1"
+          aria-label="Cari indikator"
+          aria-controls="national-indicator-cards"
+          placeholder="Cari indikator"
+          :disabled="isPageBusy"
+        />
+        <button
+          v-if="indicatorSearch"
+          type="button"
+          class="standalone-filter-control"
+          :disabled="isPageBusy"
+          @click="clearIndicatorSearch"
+        >Hapus pencarian</button>
+      </div>
+      <p
+        v-if="indicatorSearch.trim() && !filteredCards.length && !isPageBusy && !loadError"
+        class="p-3 text-sm"
+        role="status"
+      >Tidak ada indikator yang cocok.</p>
+      <div id="national-indicator-cards" class="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden">
         <CardComponent
-          v-for="card in cards"
+          v-for="card in filteredCards"
           :key="`${cardRenderKey}-${card.id}`"
           :datasets="card"
           :is-gabung="isGabung"
@@ -2003,7 +2036,7 @@ watch(
           :quarterly-disabled="isCardQuarterlyDisabled(card)"
         />
       </div>
-    </div>
+    </aside>
 
     <div class="flex-8 h-full overflow-hidden">
       <div class="h-full overflow-auto p-4">
