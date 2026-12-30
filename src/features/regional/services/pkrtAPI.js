@@ -14,6 +14,64 @@ let pkrtOverviewKey = "";
 let pkrtOverviewExpires = 0;
 let pkrtPrimary = null;
 const detailedPkrtCodes = new Set();
+const overviewCoverage = { pkp: new Map(), pmtb: new Map() };
+const regionalPrimary = { pkp: "Q52-Barang", pmtb: "QPMA" };
+
+export const getRegionalPrimary = (source) => regionalPrimary[source];
+
+function regionalBatch(source, endpoint, regions, codes = []) {
+  const params = pkrtRequestParams(regions);
+  codes.forEach((code) => params.append("kode", code));
+  const url = `/api/v1/regional/${source}/${endpoint}?${params}`;
+  if (!pendingRegionalRequests.has(url)) {
+    const request = retryRegionalRequest(() => api.get(url, { timeout: 15000 }))
+      .then(({ data }) => data)
+      .finally(() => pendingRegionalRequests.delete(url));
+    pendingRegionalRequests.set(url, request);
+  }
+  return pendingRegionalRequests.get(url);
+}
+
+export async function ensureRegionalOverview(source, regions) {
+  const coverage = overviewCoverage[source];
+  const missing = Object.fromEntries(Object.entries(regions).filter(([province, code]) =>
+    code && !(coverage.get(province)?.expires > Date.now()),
+  ));
+  if (!Object.keys(missing).length) return;
+  const data = await regionalBatch(source, "overview", missing);
+  for (const [province, code] of Object.entries(missing)) {
+    const entries = normalizeRegionalAggregatedData(source, data.regions[code]);
+    aggregatedRegionalData[source][province] = entries;
+    coverage.set(province, {
+      expires: Date.now() + 120_000,
+      details: new Set(data.primary ? [data.primary] : []),
+    });
+  }
+}
+
+export function hasRegionalHistory(source, regions, code) {
+  return Object.keys(regions).every((province) =>
+    !getRegionalAggregatedIndicator(source, province, code) ||
+    overviewCoverage[source].get(province)?.details.has(String(code)),
+  );
+}
+
+export async function ensureRegionalHistory(source, regions, codes) {
+  const needed = [...new Set(codes.map(String))].sort();
+  const coverage = overviewCoverage[source];
+  const missing = Object.fromEntries(Object.entries(regions).filter(([province, code]) =>
+    code && needed.some((indicator) => !hasRegionalHistory(source, { [province]: code }, indicator)),
+  ));
+  if (!Object.keys(missing).length) return;
+  const snapshots = new Map(Object.keys(missing).map((province) => [province, coverage.get(province)]));
+  const data = await regionalBatch(source, "series", missing, needed);
+  for (const [province, code] of Object.entries(missing)) {
+    const snapshot = snapshots.get(province);
+    if (!snapshot || snapshot !== coverage.get(province)) continue;
+    Object.assign(aggregatedRegionalData[source][province], normalizeRegionalAggregatedData(source, data.regions[code]));
+    needed.forEach((indicator) => snapshot.details.add(indicator));
+  }
+}
 
 const pkrtRequestParams = (provinceCodeMap) => {
   const params = new URLSearchParams();

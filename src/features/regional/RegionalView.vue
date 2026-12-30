@@ -1963,7 +1963,7 @@ const isRightUiReady = computed(() => {
   if (!activeStaticDataset.value) return false;
   if (!staticMeasure.value) return false;
   if (!staticPeriod.value) return false;
-  if (activeMappedSource.value === "pkrt" && !pdbComponentSeries.isReady.value) return false;
+  if (isLivePdbComponent.value && !pdbComponentSeries.isReady.value) return false;
 
   if (
     staticMeasure.value === "pertumbuhan" &&

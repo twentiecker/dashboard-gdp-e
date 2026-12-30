@@ -70,11 +70,11 @@ export async function fetchPdbComponentSeries({
   return points;
 }
 
-export async function fetchPkrtPdbBatch({ regions, kode, measure, aggregation, method, signal }) {
+export async function fetchRegionalPdbBatch({ source, regions, kode, measure, aggregation, method, signal }) {
   const params = new URLSearchParams({ kode, measure, aggregation });
   if (method) params.set("method", method);
   [...new Set(regions)].sort().forEach((region) => params.append("wilayah", region));
-  const { data } = await api.get(`/api/v1/regional/pkrt/pdb?${params}`, { signal, timeout: 15000 });
+  const { data } = await api.get(`/api/v1/regional/${source}/pdb?${params}`, { signal, timeout: 15000 });
   return new Map(Object.entries(data.regions).map(([region, series]) => [
     region, new Map(series.periods.flatMap((period, index) =>
       Number.isFinite(series.data[index]) ? [[period, series.data[index]]] : [],
