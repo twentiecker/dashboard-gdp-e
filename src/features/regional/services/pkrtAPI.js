@@ -10,6 +10,68 @@ let REGIONAL_PKRT_DATA = {};
 const REGIONAL_PKP_DATA = {};
 const aggregatedRegionalData = { pkp: REGIONAL_PKP_DATA, pmtb: {} };
 const pendingRegionalRequests = new Map();
+let pkrtOverviewKey = "";
+let pkrtOverviewExpires = 0;
+let pkrtPrimary = null;
+const detailedPkrtCodes = new Set();
+
+const pkrtRequestParams = (provinceCodeMap) => {
+  const params = new URLSearchParams();
+  for (const code of Object.values(provinceCodeMap)) params.append("wilayah", code);
+  return params;
+};
+
+export async function ensurePkrtOverview(provinceCodeMap) {
+  const params = pkrtRequestParams(provinceCodeMap);
+  const key = params.toString();
+  if (!key || (key === pkrtOverviewKey && Date.now() < pkrtOverviewExpires)) return;
+  const requestKey = `pkrt-overview:${key}`;
+  if (!pendingRegionalRequests.has(requestKey)) {
+    const request = retryRegionalRequest(() =>
+      api.get(`/api/v1/regional/pkrt/overview?${params}`, { timeout: 15000 }),
+    ).then(({ data }) => {
+      REGIONAL_PKRT_DATA = Object.fromEntries(
+        Object.entries(provinceCodeMap).map(([province, code]) => [
+          province, normalizePkrtAggregatedData(data.regions[code]),
+        ]),
+      );
+      pkrtOverviewKey = key;
+      pkrtOverviewExpires = Date.now() + 120_000;
+      pkrtPrimary = data.primary;
+      detailedPkrtCodes.clear();
+      if (pkrtPrimary) detailedPkrtCodes.add(pkrtPrimary);
+    }).finally(() => pendingRegionalRequests.delete(requestKey));
+    pendingRegionalRequests.set(requestKey, request);
+  }
+  return pendingRegionalRequests.get(requestKey);
+}
+
+export const getPkrtPrimary = () => pkrtPrimary;
+export const hasPkrtHistory = (code) => detailedPkrtCodes.has(String(code));
+
+export async function ensurePkrtHistory(provinceCodeMap, codes) {
+  const missing = [...new Set(codes.map(String))].filter((code) => !hasPkrtHistory(code)).sort();
+  if (!missing.length) return;
+  const params = pkrtRequestParams(provinceCodeMap);
+  const overviewKey = params.toString();
+  if (!overviewKey || overviewKey !== pkrtOverviewKey) return;
+  const overview = REGIONAL_PKRT_DATA;
+  missing.forEach((code) => params.append("kode", code));
+  const requestKey = `pkrt-history:${params}`;
+  if (!pendingRegionalRequests.has(requestKey)) {
+    const request = retryRegionalRequest(() =>
+      api.get(`/api/v1/regional/pkrt/series?${params}`, { timeout: 15000 }),
+    ).then(({ data }) => {
+      if (overview !== REGIONAL_PKRT_DATA) return;
+      for (const [province, code] of Object.entries(provinceCodeMap)) {
+        Object.assign(overview[province], normalizePkrtAggregatedData(data.regions[code]));
+      }
+      missing.forEach((code) => detailedPkrtCodes.add(code));
+    }).finally(() => pendingRegionalRequests.delete(requestKey));
+    pendingRegionalRequests.set(requestKey, request);
+  }
+  return pendingRegionalRequests.get(requestKey);
+}
 
 // =========================================================
 // Layer pertama: komunikasi dengan backend

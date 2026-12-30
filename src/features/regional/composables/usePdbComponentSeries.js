@@ -1,5 +1,5 @@
 import { computed, ref, shallowRef, watch } from "vue";
-import { fetchPdbComponentSeries, isLivePdbSource } from "../services/pdbAPI";
+import { fetchPdbComponentSeries, fetchPkrtPdbBatch, isLivePdbSource } from "../services/pdbAPI";
 import { retryRegionalRequest } from "../services/retryRegionalRequest";
 import { mapWithConcurrency } from "../utils/asyncHelpers";
 import { dedupePeriods } from "../utils/chartHelpers";
@@ -17,6 +17,8 @@ export function usePdbComponentSeries({
   const result = shallowRef(null);
   const retryCount = ref(0);
   const cache = new Map();
+  const pkrtCache = new Map();
+  const pkrtPending = new Map();
   const request = computed(() => {
     if (!isLivePdbSource(activeMappedSource.value) || !staticPeriod.value) return null;
 
@@ -46,6 +48,34 @@ export function usePdbComponentSeries({
     const { provinces, source, ...filters } = selection;
     const controller = new AbortController();
     onCleanup(() => controller.abort());
+    if (source === "pkrt") {
+      const regions = [...new Set(Object.values(provinceCodeMap.value).filter(Boolean))].sort();
+      const batchKey = JSON.stringify([regions, filters]);
+      try {
+        let points = pkrtCache.get(batchKey)?.points;
+        if (!points || pkrtCache.get(batchKey).expires <= Date.now()) {
+          if (!pkrtPending.has(batchKey)) {
+            const pending = retryRegionalRequest(() => fetchPkrtPdbBatch({ ...filters, regions }))
+              .then((data) => {
+                pkrtCache.delete(batchKey);
+                pkrtCache.set(batchKey, { points: data, expires: Date.now() + 120_000 });
+                if (pkrtCache.size > 32) pkrtCache.delete(pkrtCache.keys().next().value);
+                return data;
+              })
+              .finally(() => pkrtPending.delete(batchKey));
+            pkrtPending.set(batchKey, pending);
+          }
+          points = await pkrtPending.get(batchKey);
+        }
+        if (!controller.signal.aborted) result.value = {
+          key, byProvince: new Map(provinces.map(([province, region]) => [province, points.get(region)])),
+          failed: false,
+        };
+      } catch (error) {
+        if (!controller.signal.aborted) result.value = { key, byProvince: new Map(), failed: true };
+      }
+      return;
+    }
     const responses = await mapWithConcurrency(provinces, async ([province, kodeWilayah]) => {
       if (!kodeWilayah || controller.signal.aborted) return { province };
       const cacheKey = JSON.stringify([kodeWilayah, filters]);
@@ -100,10 +130,11 @@ export function usePdbComponentSeries({
   };
 
   const failed = computed(() => activeResult.value?.failed === true);
+  const isReady = computed(() => !request.value || !!activeResult.value);
   const retry = () => {
     result.value = null;
     retryCount.value++;
   };
 
-  return { periods, valueAtPeriod, statusForPeriod, failed, retry };
+  return { periods, valueAtPeriod, statusForPeriod, failed, isReady, retry };
 }

@@ -78,88 +78,6 @@ import {
 // };
 // testProvinceMapping();
 // =========================================================
-import { loadPkrtRegionalData } from "./services/pkrtAPI.js";
-
-// const testRegionalPkrt = async () => {
-//   const result = await loadPkrtRegionalData("aceh", "11");
-//   console.log("REGIONAL PKRT ACEH:", result);
-// };
-// testRegionalPkrt();
-// =========================================================
-import {
-  loadPkrtRegionalDataBatch,
-} from "./services/pkrtAPI.js";
-
-// const testRegionalBatch = async () => {
-//   const provinceCodeMap = {
-//     aceh: "11",
-//     sumut: "12",
-//     jabar: "32",
-//   };
-//   const result = await loadPkrtRegionalDataBatch(provinceCodeMap);
-//   console.log("REGIONAL BATCH:", result);
-//   console.log("ACEH:", Object.keys(result.aceh));
-//   console.log("SUMUT:", Object.keys(result.sumut));
-//   console.log("JABAR:", Object.keys(result.jabar));
-// };
-// testRegionalBatch();
-// =========================================================
-import {
-  getRegionalPkrtData,
-  getRegionalPkrtIndicator,
-  getRegionalPkpData,
-  getRegionalPkpIndicator,
-} from "./services/pkrtAPI.js";
-
-// const testRegionalPkrtCache = async () => {
-//   const provinceCodeMap = {
-//     aceh: "11",
-//     sumut: "12",
-//     jabar: "32",
-//   };
-//   await loadPkrtRegionalDataBatch(provinceCodeMap);
-//   console.log("REGIONAL PKRT CACHE:", getRegionalPkrtData());
-//   console.log("ACEH MNKD:", getRegionalPkrtIndicator("aceh", "MNKD"));
-//   console.log("ACEH QC117:", getRegionalPkrtIndicator("aceh", "QC117"));
-// };
-// testRegionalPkrtCache();
-
-// const testRegionalPkpCache = async () => {
-//   const provinceCodeMap = {
-//     aceh: "11",
-//     sumut: "12",
-//     jabar: "32",
-//   };
-//   await loadPkpRegionalDataBatch(provinceCodeMap);
-//   console.log("REGIONAL PKP CACHE:", getRegionalPkpData());
-//   console.log("ACEH MNKD:", getRegionalPkpIndicator("aceh", "MNKD"));
-//   console.log("ACEH QBBJ:", getRegionalPkpIndicator("aceh", "QBBJ"));
-// };
-// testRegionalPkpCache();
-// =========================================================
-import {
-  fetchRegionalPkrtIndicators,
-  buildDynamicDatasetFromApi,
-} from "./services/pkrtAPI.js";
-// =========================================================
-import {
-  getAllRegionalPkrtData,
-  getAllRegionalPkpData,
-} from "./services/pkrtAPI.js";
-// =========================================================
-import { getRegionalPkrtIndicatorByAllProvinces } from "./services/pkrtAPI";
-// =========================================================
-import { getAllRegionalPkrtIndicators } from "./services/pkrtAPI";
-// =========================================================
-import { buildNationalPkrtIndicatorDataset } from "./services/pkrtAPI";
-// =========================================================
-import { buildAllNationalPkrtIndicatorDatasets } from "./services/pkrtAPI";
-// =========================================================
-import {
-  buildRegionalDataForIndicator,
-} from "./services/pkrtAPI.js";
-// =========================================================
-
 const isInitializing = ref(true);
 
 const chartStore = useChartStore();
@@ -192,7 +110,6 @@ const selectedRange = ref("8Y");
 const ALL_REGION = "indonesia";
 const MAX_REGION_PROVINCES = MAX_PROVINCE_SELECTION;
 
-const regionalDataVersion = ref(0);
 
 const selectedRegions = ref([ALL_REGION]);
 
@@ -212,163 +129,6 @@ const loadProvinceCodeMap = async () => {
   // =========================================================
 };
 
-const ensureAllRegionalPkrtData = async () => {
-  const allProvinceMap = Object.fromEntries(
-    Object.entries(provinceCodeMap.value).filter(
-      ([, kodeWilayah]) => !!kodeWilayah,
-    ),
-  );
-
-  if (Object.keys(allProvinceMap).length === 0) {
-    return;
-  }
-
-  // =========================================================
-  // Debug data Regional PKRT
-  // =========================================================
-  console.log("LOAD ALL REGIONAL PKRT:", allProvinceMap);
-  // =========================================================
-
-  await loadPkrtRegionalDataBatch(allProvinceMap);
-
-  // =========================================================
-  // Debug all data Regional PKRT
-  // =========================================================
-  console.log("ALL REGIONAL PKRT DATA:", getRegionalPkrtData());
-  // =========================================================
-};
-
-const ensureRegionalPkrtData = async () => {
-  const cached = getAllRegionalPkrtData();
-  const selectedProvinceCodes = selectedRegions.value.filter(
-    (code) => provinceCodeMap.value[code] && !cached[code],
-  );
-
-  if (selectedProvinceCodes.length === 0) {
-    return;
-  }
-
-  const provinceMap = Object.fromEntries(
-    selectedProvinceCodes.map((provinceCode) => [
-      provinceCode,
-      provinceCodeMap.value[provinceCode] ?? null,
-    ]),
-  );
-
-  // =========================================================
-  // Debug LOAD REGIONAL PKRT
-  // =========================================================
-  console.log("LOAD REGIONAL PKRT:", provinceMap);
-  // =========================================================
-
-  await loadPkrtRegionalDataBatch(provinceMap);
-
-  // Bangun ulang regionalData setiap kartu dari cache terbaru.
-  cards.value = cards.value.map((card) => {
-    if (card.source !== "pkrt") {
-      return card;
-    }
-
-    return {
-      ...card,
-      regionalData: buildRegionalDataForIndicator(card.apiCode),
-    };
-  });
-
-  regionalDataVersion.value++;
-
-  // =========================================================
-  // Debug REGIONAL CACHE
-  // =========================================================
-  console.log("REGIONAL CACHE UPDATED:", {
-    selectedRegions: [...selectedRegions.value],
-    version: regionalDataVersion.value,
-    provinces: Object.keys(getRegionalPkrtData()),
-  });
-
-  console.log(getRegionalPkrtIndicator("aceh", "MNKD"));
-  console.log(getRegionalPkrtIndicator("aceh", "QC117"));
-  console.log("ACEH INDICATORS:", fetchRegionalPkrtIndicators("aceh"));
-  // =========================================================
-
-  const acehMndk = getRegionalPkrtIndicator("aceh", "MNKD");
-
-  const testDataset = await buildDynamicDatasetFromApi({
-    source: "pkrt",
-    kode: "MNKD",
-    deskripsi: acehMndk?.indikator?.deskripsi ?? "",
-    satuan: acehMndk?.indikator?.satuan ?? "",
-    province: "aceh",
-    entryOverride: acehMndk,
-  });
-
-  // =========================================================
-  // Debug dataset Aceh untuk indikator MNKD
-  // =========================================================
-  console.log("ACEH MNKD DATASET:", testDataset);
-  // =========================================================
-};
-
-// const ensureRegionalPkrtData = async () => {
-//   const selectedProvinceCodes = selectedRegions.value.filter(
-//     (code) => code !== ALL_REGION,
-//   );
-
-//   if (selectedProvinceCodes.length === 0) return;
-
-//   // =========================================================
-//   // Cek cache PKRT dan identifikasi provinsi yang belum tersedia
-//   // =========================================================
-//   const existingCache = getAllRegionalPkrtData();
-
-//   const missingProvinceCodes = selectedProvinceCodes.filter(
-//     (provinceCode) =>
-//       !Object.prototype.hasOwnProperty.call(existingCache, provinceCode) &&
-//       provinceCodeMap.value[provinceCode],
-//   );
-
-//   console.log("[PKRT] Selected provinces:", selectedProvinceCodes);
-//   console.log("[PKRT] Missing provinces:", missingProvinceCodes);
-
-//   // =========================================================
-//   // Fetch hanya provinsi yang belum tersedia
-//   // =========================================================
-//   if (missingProvinceCodes.length > 0) {
-//     const provinceMap = Object.fromEntries(
-//       missingProvinceCodes.map((provinceCode) => [
-//         provinceCode,
-//         provinceCodeMap.value[provinceCode],
-//       ]),
-//     );
-
-//     console.log("[PKRT] LOAD NEW REGIONAL DATA:", provinceMap);
-
-//     await loadPkrtRegionalDataBatch(provinceMap);
-//   } else {
-//     console.log("[PKRT] Semua wilayah sudah tersedia di cache.");
-//   }
-
-//   // =========================================================
-//   // Bangun ulang regionalData setiap kartu dari cache terbaru
-//   // =========================================================
-//   cards.value = cards.value.map((card) => {
-//     if (card.source !== "pkrt") return card;
-
-//     return {
-//       ...card,
-//       regionalData: buildRegionalDataForIndicator(card.apiCode),
-//     };
-//   });
-
-//   regionalDataVersion.value++;
-
-//   console.log("[PKRT] REGIONAL CACHE UPDATED:", {
-//     selectedRegions: [...selectedRegions.value],
-//     version: regionalDataVersion.value,
-//     provinces: Object.keys(getAllRegionalPkrtData()),
-//   });
-// };
-
 watch(
   selectedRegions,
   async () => {
@@ -377,8 +137,6 @@ watch(
       await loadCardsFromMappedSource();
       return;
     }
-    if (isLivePdbComponent.value) return;
-    await ensureRegionalPkrtData();
   },
   { deep: true },
 );
@@ -580,6 +338,9 @@ const {
   selectedProvince,
   getRegionalProvinceMap: () => Object.fromEntries(
     regionAxisCodes.value.map((code) => [code, provinceCodeMap.value[code]]),
+  ),
+  getAllPkrtProvinceMap: () => Object.fromEntries(
+    Object.entries(provinceCodeMap.value).filter(([, code]) => !!code),
   ),
   getPdbCatalogRegion: () => Object.values(provinceCodeMap.value).find(Boolean),
 });
@@ -918,8 +679,6 @@ const regionLeftChartData = computed(() => {
   //   regionalDataVersion: regionalDataVersion.value,
   // });
   // =========================================================
-  const version = regionalDataVersion.value;
-  void version;
 
   const datasets = buildRegionChartDatasets(
     chartStore.selectedDataset ?? [],
@@ -963,8 +722,6 @@ const regionMergedChartData = computed(() => {
   //   regionalDataVersion: regionalDataVersion.value,
   // });
   // =========================================================
-  const version = regionalDataVersion.value;
-  void version;
 
   const leftChartType = dynamicChartType.value;
   const rightChartType = staticChartType.value;
@@ -1187,7 +944,7 @@ const pdbComponentStatus = computed(() =>
   pdbComponentSeries.statusForPeriod(activePdbPeriod.value),
 );
 const canRetryRegionalIndicators = computed(() =>
-  hasRegionalAggregatedIndicators(activeMappedSource.value) &&
+  (activeMappedSource.value === "pkrt" || hasRegionalAggregatedIndicators(activeMappedSource.value)) &&
   (regionalIndicatorLoadFailed.value || pdbComponentSeries.failed.value),
 );
 const retryRegionalIndicators = () => {
@@ -1466,22 +1223,19 @@ const getRegionValueForDatasetAtPeriod = (
       : value;
   }
 
-  const kode = String(dataset.apiCode ?? dataset.kode ?? "");
-
   const baseUnit = String(dataset.valueUnitLabel ?? dataset.satuan ?? "");
+  const regionalEntry = dataset.regionalData?.[provinceCode];
 
   let baseVal;
 
   if (measure === "nilai") {
-    const regionalEntry = getRegionalPkrtIndicator(provinceCode, kode);
-
     if (!regionalEntry) {
       return null;
     }
 
-    const allData = regionalEntry?.series?.[aggregation]?.data ?? [];
+    const allData = regionalEntry.series?.[aggregation] ?? [];
 
-    const regionalPeriods = regionalEntry?.series?.[aggregation]?.periods ?? [];
+    const regionalPeriods = regionalEntry.derivedPeriods?.[aggregation] ?? [];
 
     if (selectedPeriod) {
       const idx = regionalPeriods.indexOf(selectedPeriod);
@@ -1594,8 +1348,6 @@ const regionLeftChartDataFiltered = computed(() => {
   //   regionalDataVersion: regionalDataVersion.value,
   // });
   // =========================================================
-  const version = regionalDataVersion.value;
-  void version;
 
   const periods = leftPeriodLabels.value.map((p) => p.value);
   const datasets = buildRegionChartDatasetsFiltered(
@@ -1639,8 +1391,6 @@ const regionMergedChartDataFiltered = computed(() => {
   //   regionalDataVersion: regionalDataVersion.value,
   // });
   // =========================================================
-  const version = regionalDataVersion.value;
-  void version;
 
   const leftPeriods = leftPeriodLabels.value.map((p) => p.value);
   const rightPeriods = rightPeriodLabels.value.map((p) => p.value);
@@ -2175,6 +1925,7 @@ watch(
 
 const isLeftUiReady = computed(() => {
   if (!activeMappedSource.value) return true;
+  if (regionalIndicatorLoadFailed.value) return true;
   if (!cards.value.length) return false;
   if (!primaryDataset.value) return false;
   if (!primaryMeasure.value) return false;
@@ -2196,6 +1947,7 @@ const isRightUiReady = computed(() => {
   if (!activeStaticDataset.value) return false;
   if (!staticMeasure.value) return false;
   if (!staticPeriod.value) return false;
+  if (activeMappedSource.value === "pkrt" && !pdbComponentSeries.isReady.value) return false;
 
   if (
     staticMeasure.value === "pertumbuhan" &&
@@ -3033,88 +2785,11 @@ onMounted(async () => {
   await withPageBusy(async () => {
     await loadProvinceCodeMap();
 
-    await ensureAllRegionalPkrtData();
-
-    // // =========================================================
-    // // TEST MERGE CACHE PKRT dan PKP
-    // // =========================================================
-    // console.log("PKRT CACHE BEFORE:", Object.keys(getAllRegionalPkrtData()));
-
-    // await loadPkrtRegionalDataBatch({
-    //   jabar: provinceCodeMap.value.jabar,
-    // });
-
-    // console.log("PKRT CACHE AFTER:", Object.keys(getAllRegionalPkrtData()));
-    // // =========================================================
-
-    // console.log("PKP CACHE BEFORE:", Object.keys(getAllRegionalPkpData()));
-
-    // await loadPkpRegionalDataBatch({
-    //   jabar: provinceCodeMap.value.jabar,
-    // });
-
-    // console.log("PKP CACHE AFTER:", Object.keys(getAllRegionalPkpData()));
-    // // =========================================================
-
-    const allData = getAllRegionalPkrtData();
-    // =========================================================
-    // Debug data getAllRegionalPkrtData
-    // =========================================================
-    console.log("NATIONAL CACHE:", allData);
-    console.log("NATIONAL CACHE COUNT:", Object.keys(allData).length);
-    // =========================================================
-
-    const nationalMndk = getRegionalPkrtIndicatorByAllProvinces("MNKD");
-    // =========================================================
-    // Debug data nationalMndk
-    // =========================================================
-    console.log("NATIONAL MNKD:", nationalMndk);
-    console.log(
-      "NATIONAL MNKD PROVINCE COUNT:",
-      Object.keys(nationalMndk).length,
-    );
-    // =========================================================
-
-    const allRegionalIndicators = getAllRegionalPkrtIndicators();
-    // =========================================================
-    // Debug data getAllRegionalPkrtIndicators
-    // =========================================================
-    console.log("ALL REGIONAL INDICATORS:", allRegionalIndicators);
-    console.log("INDICATOR COUNT:", Object.keys(allRegionalIndicators).length);
-    console.log(
-      "MNKD PROVINCE COUNT:",
-      Object.keys(allRegionalIndicators.MNKD ?? {}).length,
-    );
-    // =========================================================
-
-    const nationalMndk1 = buildNationalPkrtIndicatorDataset("MNKD");
-    // =========================================================
-    // Debug data buildNationalPkrtIndicatorDataset
-    // =========================================================
-    console.log("NATIONAL DATASET MNKD new:", nationalMndk1);
-    console.log(
-      "NATIONAL DATASET PROVINCE COUNT new:",
-      Object.keys(nationalMndk1?.provinces ?? {}).length,
-    );
-    // =========================================================
-
-    const allNationalDatasets = buildAllNationalPkrtIndicatorDatasets();
-    // =========================================================
-    // Debug data buildAllNationalPkrtIndicatorDatasets
-    // =========================================================
-    console.log("ALL NATIONAL DATASETS:", allNationalDatasets);
-    console.log(
-      "NATIONAL DATASET INDICATOR COUNT:",
-      Object.keys(allNationalDatasets).length,
-    );
-    console.log("MNKD:", allNationalDatasets.MNKD);
-    console.log(
-      "MNKD PROVINCE COUNT:",
-      Object.keys(allNationalDatasets.MNKD?.provinces ?? {}).length,
-    );
-    // =========================================================
-
     await loadPdbComponentOptions();
+    if (activeMappedSource.value === "pkrt") {
+      staticMeasure.value = "nilai";
+      staticPeriod.value = "quarterly";
+    }
 
     isInitializing.value = false;
 
@@ -3180,7 +2855,6 @@ watch(selectedProvince, async (val, oldVal) => {
   if (!staticComponent.value || hasRegionalAggregatedIndicators(activeMappedSource.value)) return;
 
   await withPageBusy(async () => {
-    await ensureRegionalPkrtData();
 
     // Reset penuh semua state chart agar tidak ada warisan dari wilayah sebelumnya
     chartStore.selectedDataset = [];
@@ -3772,7 +3446,7 @@ const rightChartKey = computed(() => {
             {{ pdbComponentStatus }}
           </p>
           <p
-            v-if="hasRegionalAggregatedIndicators(activeMappedSource) && (regionalIndicatorLoadFailed || (!isPageBusy && !isLoadingCards && !leftPeriodLabels.length))"
+            v-if="(activeMappedSource === 'pkrt' || hasRegionalAggregatedIndicators(activeMappedSource)) && (regionalIndicatorLoadFailed || (!isPageBusy && !isLoadingCards && !leftPeriodLabels.length))"
             role="status"
             class="mb-2 text-sm"
           >
