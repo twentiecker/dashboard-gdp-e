@@ -1,3 +1,5 @@
+import { highlightBulletMarker } from "./highlightQuote";
+
 type Glyph = { x: number; w: number; char: string };
 type Fragment<T extends Glyph> = {
   rowId: number;
@@ -39,7 +41,7 @@ function gaps<T extends Glyph>(row: Row<T>, minimumWidth = 1.25): Gap[] {
 function confirmLocalGutters<T extends Glyph>(rows: Row<T>[]) {
   const bulletSpans = rows.map((row) => row.chars.flatMap((char, index) => {
     const next = row.chars[index + 1];
-    if (!next || !/^[\u0084•▪◦‣●✓✔]$/u.test(char.char)) return [];
+    if (!next || !highlightBulletMarker.test(char.char)) return [];
     // Keep an indented list marker attached to the following text.
     return next.x - char.x <= (row.bottom - row.top) * 2.4
       ? [{ left: char.x, right: next.x }]
@@ -313,9 +315,11 @@ function connectChartBesideProse<T extends Glyph>(
   const tick = /^\s*[−+\-]?\s*\d+(?:[.,]\d+)?\s*%?\s*$/u;
   const quarter = /Q[1-4]\s*\/\s*\d{2}/iu;
   const caption = /^\s*Gambar\s*\d+\s*/iu;
+  const chartTitle = /^\s*Laju\s*Pertumbuhan/iu;
+  const chartLegend = /\(q-to-q\)\s*\(y-on-y\)/iu;
   const text = (chars: readonly T[]) => chars.map((char) => char.char).join("");
 
-  if (!rows.some((row) => /Gambar/iu.test(text(row.chars)))) return;
+  if (!rows.some((row) => /Gambar|Laju\s*Pertumbuhan/iu.test(text(row.chars)))) return;
   const matches: { first: number; start: number; end: number; gutter: number }[] = [];
   for (const offset of offsets) {
     const gutter = midpoint + offset * step;
@@ -324,7 +328,7 @@ function connectChartBesideProse<T extends Glyph>(
       right: row.chars.filter((char) => char.x >= gutter),
       blocked: row.chars.some((char, i) => {
         const next = row.chars[i + 1];
-        const end = next && /^[\u0084•▪◦‣●✓✔]$/u.test(char.char) &&
+        const end = next && highlightBulletMarker.test(char.char) &&
           next.x - char.x <= (row.bottom - row.top) * 2.4
           ? next.x : char.x + char.w;
         return char.x < gutter && end > gutter;
@@ -342,6 +346,39 @@ function connectChartBesideProse<T extends Glyph>(
         const run = end < 0 ? chars : chars.slice(0, end);
         return tick.test(text(run)) ? (chars[0]?.x ?? null) : null;
       });
+
+      function addMatch(start: number, end: number) {
+        let first = start;
+        while (first > 0 && !sides[first - 1].blocked &&
+               adjacent(rows[first - 1], rows[first]) &&
+               (rows[first - 1].gutter !== null || sides[first - 1][opposite].length > 0)) first--;
+        matches.push({ first, start, end, gutter });
+      }
+
+      // A chart can begin with a title and end with its legend instead
+      // of a numbered caption. Confirm the axis and quarters inside that span.
+      for (let start = 0; start < rows.length; start++) {
+        if (sides[start].blocked || !chartTitle.test(chartText[start])) continue;
+        const height = rows[start].bottom - rows[start].top;
+        const axisPositions: number[] = [];
+        let hasQuarters = false;
+        let prose = 0;
+        for (let i = start + 1; i < rows.length; i++) {
+          if (sides[i].blocked || rows[i].top - rows[start].top > height * 34 ||
+              chartTitle.test(chartText[i]) || caption.test(chartText[i])) break;
+          const x = axisStarts[i];
+          if (x !== null) axisPositions.push(x);
+          hasQuarters ||= quarter.test(chartText[i]);
+          if ((text(sides[i][opposite]).match(/\p{L}/gu)?.length ?? 0) >= 16) prose++;
+          if (!chartLegend.test(chartText[i])) continue;
+
+          const hasAxis = axisPositions.some((axisX) =>
+            axisPositions.filter((tickX) => Math.abs(tickX - axisX) <= height).length >= 4,
+          );
+          if (hasQuarters && hasAxis && prose >= 4) addMatch(start, i);
+          break;
+        }
+      }
 
       for (let start = 0; start < rows.length; start++) {
         const axisX = axisStarts[start];
@@ -366,13 +403,7 @@ function connectChartBesideProse<T extends Glyph>(
           while (end + 1 < rows.length && !sides[end + 1].blocked &&
                  adjacent(rows[end], rows[end + 1]) &&
                  Math.abs((sides[end + 1][side][0]?.x ?? Infinity) - captionX) <= height) end++;
-          // Keep the text leading into the chart in the same column when
-          // its rows still leave the confirmed boundary clear.
-          let first = start;
-          while (first > 0 && !sides[first - 1].blocked &&
-                 adjacent(rows[first - 1], rows[first]) &&
-                 (rows[first - 1].gutter !== null || sides[first - 1][opposite].length > 0)) first--;
-          matches.push({ first, start, end, gutter });
+          addMatch(start, end);
           start = end;
           break;
         }
@@ -432,7 +463,9 @@ function connectProseAtColumnEdges<T extends Glyph>(rows: Row<T>[], connected: S
     if (gutter === null || next === null || Math.abs(gutter - next) > height ||
         !adjacent(rows[index], rows[index + 1])) continue;
     const margins = rows.slice(index, index + 2).map((row) => proseStarts(row, gutter));
-    if ([0, 1].some((side) => margins.every((starts) => starts[side] === null))) continue;
+    // Both rows must support the split. A source line or a chart label on
+    // one side alone cannot confirm a gap inside the neighboring prose.
+    if (margins.some((starts) => starts.some((start) => start === null))) continue;
 
     for (const direction of [-1, 1]) {
       let previous = direction < 0 ? index : index + 1;
@@ -449,7 +482,7 @@ function connectProseAtColumnEdges<T extends Glyph>(rows: Row<T>[], connected: S
         // A glyph or a list marker and its text may span a candidate boundary.
         const splitText = row.chars.some((char, i) => {
           const following = row.chars[i + 1];
-          const end = following && /^[\u0084•▪◦‣●✓✔]$/u.test(char.char) &&
+          const end = following && highlightBulletMarker.test(char.char) &&
             following.x - char.x <= em * 2.4 ? following.x : char.x + char.w;
           return char.x < gutter && end > gutter;
         });
@@ -513,6 +546,43 @@ function groupWrappedTableCaptions<T extends Glyph>(rows: Row<T>[], pageWidth: n
     start = end;
   }
   return captions;
+}
+
+function groupCenteredChartTitles<T extends Glyph>(
+  rows: Row<T>[],
+  pageWidth: number,
+  blocks: Map<number, number>,
+) {
+  const periodAndUnit = /^\s*(?:(?:(?:Triwulan|Kuartal|Semester)\s*(?:[IVX]+|\d+)\s*[/–-]?\s*|Tahun\s*)?\d{4}\s*)?\(\s*(?:persen|%)\s*\)\s*$/iu;
+  for (let i = 0; i + 2 < rows.length; i++) {
+    const title = rows[i];
+    const subtitle = rows[i + 1];
+    const next = rows[i + 2];
+    const height = title.bottom - title.top;
+    if (blocks.has(i) || blocks.has(i + 1) ||
+        title.fragments.length !== 1 || subtitle.fragments.length !== 1 ||
+        subtitle.top - title.top > height * 1.65 ||
+        Math.abs(subtitle.bottom - subtitle.top - height) > height * 0.3 ||
+        next.top - subtitle.bottom < height) continue;
+
+    const first = title.chars[0];
+    const last = title.chars[title.chars.length - 1];
+    const titleRight = last.x + last.w;
+    if (titleRight - first.x < pageWidth * 0.35 ||
+        first.x >= pageWidth / 2 || titleRight <= pageWidth / 2) continue;
+
+    const subtitleLast = subtitle.chars[subtitle.chars.length - 1];
+    const subtitleCenter = (subtitle.chars[0].x + subtitleLast.x + subtitleLast.w) / 2;
+    if (Math.abs(subtitleCenter - (first.x + titleRight) / 2) > height ||
+        !periodAndUnit.test(subtitle.chars.map((char) => char.char).join(""))) continue;
+
+    // The centered period and unit belong to the title above the diagram.
+    title.gutter = null;
+    subtitle.gutter = null;
+    blocks.set(i, i);
+    blocks.set(i + 1, i);
+    i++;
+  }
 }
 
 function groupPageNumberLists<T extends Glyph>(
@@ -774,6 +844,7 @@ export function buildHighlightRows<T extends Glyph>(
   const singleChartRows = findSingleChartRows(rows, pageWidth);
   const fullWidthBlocks = groupWrappedTableCaptions(rows, pageWidth);
   groupPageNumberLists(rows, pageWidth, fullWidthBlocks);
+  groupCenteredChartTitles(rows, pageWidth, fullWidthBlocks);
 
   let region = 0;
   for (const [i, row] of rows.entries()) {

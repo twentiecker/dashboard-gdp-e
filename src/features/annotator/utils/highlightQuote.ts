@@ -15,7 +15,7 @@ export type HighlightQuoteLine = {
   left: number;
 };
 
-const bulletMarker = /^[\u0084•▪◦‣●✓✔]/u;
+export const highlightBulletMarker = /^[\u0084•▪◦‣●■◼✓✔]/u;
 
 function joinRowFragments(lines: readonly HighlightQuoteLine[]) {
   const rows: (HighlightQuoteLine & { chars: HighlightQuoteChar[] })[] = [];
@@ -28,7 +28,7 @@ function joinRowFragments(lines: readonly HighlightQuoteLine[]) {
     if (
       previous?.rowId === line.rowId &&
       previous.columnId === line.columnId &&
-      !bulletMarker.test(firstChar)
+      !highlightBulletMarker.test(firstChar)
     ) {
       previous.chars.push(...line.chars);
       previous.top = Math.min(previous.top, line.top);
@@ -103,7 +103,7 @@ export function formatHighlightQuote(lines: readonly HighlightQuoteLine[]) {
       const newParagraph =
         line.rowId === last.rowId ||
         (line.columnId !== null && last.columnId !== null && line.columnId !== last.columnId) ||
-        bulletMarker.test(text) ||
+        highlightBulletMarker.test(text) ||
         line.top <= last.top ||
         line.top - last.bottom > height * 0.85 ||
         (line.left - last.left > height && /[.!?]$/u.test(previous.text));

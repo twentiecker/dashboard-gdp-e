@@ -17,6 +17,7 @@ import { generateId } from "../utils/time.js";
 import { readFooterCandidate, resolvePageLabels } from "../utils/footerPageLabels";
 import {
   formatHighlightQuote,
+  highlightBulletMarker,
   type HighlightQuoteChar,
 } from "../utils/highlightQuote";
 import { buildHighlightRows, selectHighlightFragments } from "../utils/highlightSelection";
@@ -822,9 +823,7 @@ async function renderPage(pageNum: number, version: number, renderScale: number)
 }
 
 function detectBulletSeparators(chars: BaseCharRect[]): number[] {
-  const BULLET_CHARS = ["\x84", "•", "▪", "◦", "‣", "✓", "✔"];
-
-  const bullets = chars.filter((c) => BULLET_CHARS.includes(c.char));
+  const bullets = chars.filter((c) => highlightBulletMarker.test(c.char));
 
   const separators: number[] = [];
 
