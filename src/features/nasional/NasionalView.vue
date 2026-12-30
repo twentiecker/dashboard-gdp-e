@@ -12,7 +12,6 @@ import { useRenderTracker } from "./utils/chartRenderTracker.js";
 import CardComponent from "./components/CardComponent.vue";
 import LeftPanel from "./components/LeftPanel.vue";
 import RightPanel from "./components/RightPanel.vue";
-import { setKodeWilayah } from "./services/pkrtAPI.js";
 import {
   // provinceOptions,
   rangeButtons,
@@ -150,14 +149,12 @@ const {
   dynamicIndicatorUnitMap,
   cards,
   isLoadingCards,
+  loadError,
   filteredPdbIndicatorOptions,
   globalComponentOptions,
 
   // load province
   provinceOptions,
-  loadProvinceOptions,
-
-  loadPdbComponentOptions,
   loadActiveStaticDataset,
   reloadBySelectedComponent,
   resetAllDataState,
@@ -166,6 +163,7 @@ const {
   staticComponent,
   staticMeasure,
   componentRuleMode,
+  selectedProvince,
 });
 
 const isInitializing = ref(true);
@@ -925,7 +923,7 @@ const withPageBusy = async (fn) => {
           right: isRightUiReady.value,
         });
 
-        return isPageContentReady.value && renderTracker.isReady.value;
+        return !!loadError.value || (isPageContentReady.value && renderTracker.isReady.value);
       },
       15000,
       60,
@@ -1744,13 +1742,8 @@ onMounted(async () => {
   console.log("CALLER: onMounted");
 
   await withPageBusy(async () => {
-    // load dropdown provinsi
-    await loadProvinceOptions();
-
-    // load pdb component
-    await loadPdbComponentOptions();
-
     const result = await reloadBySelectedComponent();
+    if (!result) return;
     staticPeriod.value = result.staticPeriod;
     staticMethod.value = result.staticMethod;
   });
@@ -1787,6 +1780,7 @@ watch(staticComponent, async (val, oldVal) => {
 
   await withPageBusy(async () => {
     const result = await reloadBySelectedComponent();
+    if (!result) return;
     staticPeriod.value = result.staticPeriod;
     staticMethod.value = result.staticMethod;
   });
@@ -1919,10 +1913,9 @@ watch(
     console.log("CALLER: selectProvince");
     console.log("Provinsi berubah:", value);
 
-    setKodeWilayah(value);
-
     await withPageBusy(async () => {
       const result = await reloadBySelectedComponent();
+      if (!result) return;
 
       staticPeriod.value = result.staticPeriod;
       staticMethod.value = result.staticMethod;
@@ -2014,6 +2007,16 @@ watch(
 
     <div class="flex-8 h-full overflow-hidden">
       <div class="h-full overflow-auto p-4">
+        <div v-if="loadError" class="mb-3 flex items-center gap-3" role="alert">
+          <span>{{ loadError }}</span>
+          <button type="button" class="standalone-filter-control" @click="withPageBusy(async () => {
+            const result = await reloadBySelectedComponent();
+            if (result) {
+              staticPeriod = result.staticPeriod;
+              staticMethod = result.staticMethod;
+            }
+          })">Muat ulang</button>
+        </div>
         <div
           class="global-top-toolbar mb-3 flex flex-wrap items-end justify-between gap-3"
         >

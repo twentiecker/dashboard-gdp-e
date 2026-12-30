@@ -1,383 +1,145 @@
-import { ref, computed, nextTick } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
+import { fetchDashboard, fetchSeries, toChartDataset } from "../services/nasionalAPI";
 import { useRenderTracker } from "../utils/chartRenderTracker";
-import {
-  fetchIndicatorsBySource,
-  buildDynamicDatasetFromApi,
-  buildPdbStaticDatasetFromComponent,
-  fetchProvinceOptions,
-  getKodeWilayah,
-} from "../services/pkrtAPI";
-import { mapWithConcurrency } from "../utils/asyncHelpers";
 import { normalizeTextKey } from "../utils/chartHelpers";
-import {
-  buildPdbComponentMappings,
-  isAllowedByComponentRule,
-  // normalizeComponentCode,
-} from "../utils/pdbHelpers";
+import { buildPdbComponentMappings, isAllowedByComponentRule } from "../utils/pdbHelpers";
 
-export function useDataLoader({
-  chartStore,
-  staticComponent,
-  staticMeasure,
-  componentRuleMode,
-}) {
+export function useDataLoader({ chartStore, staticComponent, staticMeasure, componentRuleMode, selectedProvince }) {
   const renderTracker = useRenderTracker();
-
   const provinceOptions = ref([]);
-  const loadProvinceOptions = async () => {
-    const provinces = await fetchProvinceOptions();
-
-    provinceOptions.value = [
-      {
-        label: "NASIONAL",
-        value: "00",
-      },
-      ...provinces,
-    ];
-  };
-
   const pdbIndicatorOptions = ref([]);
-  const activeSource = ref("");
-  const activeStaticDatasetRef = ref(null);
-  const dynamicIndicatorUnitMap = ref({});
   const cards = ref([]);
+  const activeStaticDataset = ref(null);
+  const dynamicIndicatorUnitMap = ref({});
   const isLoadingCards = ref(false);
-
-  const dynamicDatasetCache = new Map();
-  const staticDatasetCache = new Map();
+  const loadError = ref("");
+  let dashboardRequest = 0;
+  let staticRequest = 0;
 
   const filteredPdbIndicatorOptions = computed(() =>
-    pdbIndicatorOptions.value.filter((item) =>
-      isAllowedByComponentRule(item, componentRuleMode.value),
-    ),
+    pdbIndicatorOptions.value.filter((item) => isAllowedByComponentRule(item, componentRuleMode.value)),
   );
-
+  const activeStaticIndicator = computed(() =>
+    filteredPdbIndicatorOptions.value.find((item) => String(item.kode) === String(staticComponent.value)),
+  );
+  const activeMappedSource = computed(() => activeStaticIndicator.value?.mappedSource ?? "");
   const globalComponentOptions = computed(() =>
     filteredPdbIndicatorOptions.value.map((item) => ({
-      label: item?.shortLabel || item?.deskripsi || "",
-      fullLabel: item?.isHeader ? item?.fullLabel || item?.deskripsi || "" : "",
+      label: item.shortLabel || item.deskripsi,
+      fullLabel: item.isHeader ? item.fullLabel : "",
       value: String(item.kode),
-      isHeader: !!item?.isHeader,
+      isHeader: item.isHeader,
     })),
   );
 
-  const activeStaticIndicator = computed(
-    () =>
-      filteredPdbIndicatorOptions.value.find(
-        (item) => String(item.kode) === String(staticComponent.value),
-      ) ?? null,
-  );
+  function resetAllDataState() {
+    dashboardRequest++;
+    staticRequest++;
+    isLoadingCards.value = false;
+    activeStaticDataset.value = null;
+    cards.value = [];
+    chartStore.selectedDataset = [];
+    renderTracker.reset();
+  }
 
-  const activeStaticDataset = computed(
-    () => activeStaticDatasetRef.value ?? null,
-  );
-
-  const activeMappedSource = computed(() =>
-    String(activeStaticIndicator.value?.mappedSource ?? ""),
-  );
-
-  // const getDynamicCacheKey = ({ source, kode }) =>
-  //   `${String(source).toLowerCase()}-${String(kode)}`;
-
-  const getDynamicCacheKey = ({ source, kode }) =>
-    `${String(source).toLowerCase()}-${String(kode)}-${getKodeWilayah()}`;
-
-  const getCachedDynamicDataset = async (item) => {
-    const key = getDynamicCacheKey({
-      source: item.source,
-      kode: item.kode,
-    });
-
-    // console.log("Cache key:", key);
-    // console.log("Cache hit:", dynamicDatasetCache.has(key));
-
-    if (dynamicDatasetCache.has(key)) return dynamicDatasetCache.get(key);
-
-    const dataset = await buildDynamicDatasetFromApi({
-      source: item.source,
-      kode: item.kode,
-      deskripsi: item.deskripsi,
-      satuan: item.satuan,
-    });
-
-    const mergedDataset = dataset
-      ? {
-          ...dataset,
-          kode: dataset?.kode ?? item?.kode ?? "",
-          apiCode: dataset?.apiCode ?? item?.kode ?? "",
-          sourceCode: dataset?.sourceCode ?? item?.kode ?? "",
-          satuan: dataset?.satuan ?? item?.satuan ?? "",
-          deskripsi: dataset?.deskripsi ?? item?.deskripsi ?? "",
-          indicatorName:
-            dataset?.indicatorName ??
-            item?.deskripsi ??
-            dataset?.deskripsi ??
-            "",
-          meta: {
-            ...(dataset?.meta ?? {}),
-            kode: dataset?.meta?.kode ?? item?.kode ?? "",
-            satuan: dataset?.meta?.satuan ?? item?.satuan ?? "",
-            deskripsi: dataset?.meta?.deskripsi ?? item?.deskripsi ?? "",
-          },
-        }
-      : null;
-
-    if (mergedDataset) {
-      dynamicDatasetCache.set(key, mergedDataset);
-    }
-
-    return mergedDataset;
-  };
-
-  const getCachedStaticDataset = async ({ kode, deskripsi, measure }) => {
-    const key = `pdb-static-${getKodeWilayah()}-${String(kode)}-${String(measure)}-`;
-
-    // console.log("**********");
-    // console.log("PDB cache key =", key);
-    // console.log("cache hit =", staticDatasetCache.has(key));
-    // console.log("==========");
-
-    if (staticDatasetCache.has(key)) return staticDatasetCache.get(key);
-
-    const dataset = await buildPdbStaticDatasetFromComponent({
-      kode,
-      deskripsi,
-      measure,
-    });
-
-    if (dataset) {
-      staticDatasetCache.set(key, dataset);
-    }
-
-    return dataset;
-  };
-
-  const loadPdbComponentOptions = async () => {
-    try {
-      const indikatorPdb = await fetchIndicatorsBySource("pdb");
-      // console.log("indikatorPdb =", indikatorPdb);
-
-      const mapped = buildPdbComponentMappings(indikatorPdb);
-      // console.log("mapped =", mapped);
-
-      pdbIndicatorOptions.value = mapped;
-
-      const filtered = mapped.filter((item) =>
-        isAllowedByComponentRule(item, componentRuleMode.value),
-      );
-
-      if (!staticComponent.value && filtered.length) {
-        staticComponent.value = String(filtered[0].kode);
-      } else if (!filtered.length) {
-        staticComponent.value = "";
-      }
-    } catch (err) {
-      console.error("Gagal load indikator PDB", err);
-      pdbIndicatorOptions.value = [];
-      staticComponent.value = "";
-    }
-  };
-
-  const loadCardsFromMappedSource = async () => {
-    try {
-      isLoadingCards.value = true;
-
-      const source = activeMappedSource.value;
-
-      if (!source) {
-        renderTracker.reset();
-
-        renderTracker.expect("cards", 0);
-        renderTracker.expect("leftChart", 0);
-        renderTracker.expect("rightChart", 0);
-
-        cards.value = [];
-        activeSource.value = "";
-        chartStore.selectedDataset = [];
-        await nextTick();
-        return;
-      }
-
-      activeSource.value = source;
-
-      const indikator = await fetchIndicatorsBySource(source);
-
-      dynamicIndicatorUnitMap.value = indikator.reduce((acc, item) => {
-        const unit = String(item?.satuan ?? item?.unit ?? "").trim();
-        const kode = String(
-          item?.kode ?? item?.code ?? item?.apiCode ?? "",
-        ).trim();
-        const nama = normalizeTextKey(item?.deskripsi ?? "");
-
-        if (kode) acc[kode] = unit;
-        if (nama) acc[`name:${nama}`] = unit;
-
-        return acc;
-      }, {});
-
-      const datasets = await mapWithConcurrency(
-        indikator.map((item) => ({
-          ...item,
-          source,
-          // requestKode: normalizeComponentCode(item.kode),
-        })),
-        async (item) => await getCachedDynamicDataset(item),
-        3,
-      );
-
-      const validDatasets = datasets.filter((item) => item && item.id);
-
-      // console.log(
-      //   validDatasets.map((item) => ({
-      //     id: item.id,
-      //     kode: item.kode,
-      //     apiCode: item.apiCode,
-      //     source: item.source,
-      //   })),
-      // );
-
-      cards.value = validDatasets;
-
-      renderTracker.reset();
-
-      renderTracker.expect("cards", validDatasets.length);
-      renderTracker.expect("leftChart", 1);
-      renderTracker.expect("rightChart", 1);
-
-      // console.log("[RenderTracker] Target:", renderTracker.status.value);
-
-      if (validDatasets.length) {
-        const first = validDatasets[0];
-
-        chartStore.initPrimary(first);
-        chartStore.setMeasure(first.id, "nilai");
-
-        if (first?.aggregationAvailability?.allowMonthly) {
-          chartStore.setAggregation(first.id, "monthly");
-        } else if (first?.aggregationAvailability?.allowQuarterly) {
-          chartStore.setAggregation(first.id, "quarterly");
-        } else if (first?.aggregationAvailability?.allowYearly) {
-          chartStore.setAggregation(first.id, "yearly");
-        } else if (
-          String(first?.apiFreqPrefix ?? first?.apiCode ?? "")
-            .charAt(0)
-            .toUpperCase() !== "Q" &&
-          first.rawFrequency === "monthly"
-        ) {
-          chartStore.setAggregation(first.id, "monthly");
-        } else if (
-          first.rawFrequency === "monthly" ||
-          first.rawFrequency === "quarterly"
-        ) {
-          chartStore.setAggregation(first.id, "quarterly");
-        } else {
-          chartStore.setAggregation(first.id, "yearly");
-        }
-      } else {
-        cards.value = [];
-        chartStore.selectedDataset = [];
-      }
-
-      await nextTick();
-      await nextTick();
-    } catch (err) {
-      console.error("Gagal load data source terpilih", err);
-
-      renderTracker.reset();
-
-      renderTracker.expect("cards", 0);
-      renderTracker.expect("leftChart", 0);
-      renderTracker.expect("rightChart", 0);
-
-      cards.value = [];
-      activeSource.value = "";
-      chartStore.selectedDataset = [];
-    } finally {
-      await nextTick();
-      isLoadingCards.value = false;
-    }
-  };
-
-  const loadActiveStaticDataset = async () => {
-    try {
-      if (!staticComponent.value || !activeStaticIndicator.value) {
-        activeStaticDatasetRef.value = null;
-        return;
-      }
-
-      const dataset = await getCachedStaticDataset({
-        kode: activeStaticIndicator.value.kode,
-        deskripsi: activeStaticIndicator.value.deskripsi,
-        measure: staticMeasure.value,
-      });
-
-      activeStaticDatasetRef.value = dataset ?? null;
-    } catch (err) {
-      console.error("Gagal load dataset statis aktif", err);
-      activeStaticDatasetRef.value = null;
-    }
-  };
-
-  const reloadBySelectedComponent = async () => {
-    chartStore.clearAllCompareConfigs();
+  async function reloadBySelectedComponent() {
+    const request = ++dashboardRequest;
+    staticRequest++;
+    const wilayah = selectedProvince.value;
+    const fallback = { staticPeriod: "quarterly", staticMethod: "qtoq" };
+    isLoadingCards.value = true;
+    loadError.value = "";
     staticMeasure.value = "nilai";
 
-    await loadCardsFromMappedSource();
-    await loadActiveStaticDataset();
-
-    if (activeStaticDatasetRef.value) {
-      if (
-        (activeStaticDatasetRef.value?.derivedPeriods?.quarterly?.length ?? 0) >
-        0
-      ) {
-        return {
-          staticPeriod: "quarterly",
-          staticMethod: "qtoq",
-        };
+    try {
+      let data = await fetchDashboard(wilayah, staticComponent.value);
+      if (request !== dashboardRequest) return null;
+      provinceOptions.value = [
+        { label: "NASIONAL", value: "00" },
+        ...data.provinces.map((item) => ({ label: item.nama_wilayah, value: item.kode_wilayah })),
+      ];
+      pdbIndicatorOptions.value = buildPdbComponentMappings(data.components);
+      const selected = activeStaticIndicator.value ?? filteredPdbIndicatorOptions.value[0];
+      if (!selected) {
+        resetAllDataState();
+        return fallback;
+      }
+      if (String(selected.kode) !== String(data.context.komponen)) {
+        data = await fetchDashboard(wilayah, selected.kode);
+        if (request !== dashboardRequest) return null;
       }
 
-      return {
-        staticPeriod: "yearly",
-        staticMethod: "annual",
-      };
+      const datasets = data.cards.map(toChartDataset);
+      const staticDataset = toChartDataset(data.pdbChart);
+      chartStore.clearAllCompareConfigs();
+      renderTracker.reset();
+      renderTracker.expect("cards", datasets.length);
+      renderTracker.expect("leftChart", datasets.length ? 1 : 0);
+      renderTracker.expect("rightChart", staticDataset ? 1 : 0);
+      staticComponent.value = String(selected.kode);
+      cards.value = datasets;
+      dynamicIndicatorUnitMap.value = Object.fromEntries(datasets.flatMap((dataset) => [
+        [dataset.kode, dataset.satuan],
+        [`name:${normalizeTextKey(dataset.deskripsi)}`, dataset.satuan],
+      ]));
+      activeStaticDataset.value = staticDataset;
+
+      if (datasets.length) chartStore.initPrimary(datasets[0]);
+      else chartStore.selectedDataset = [];
+
+      await nextTick();
+      return staticDataset && !staticDataset.series.quarterly.length
+        ? { staticPeriod: "yearly", staticMethod: "annual" }
+        : fallback;
+    } catch (error) {
+      if (request !== dashboardRequest) return null;
+      console.error("Gagal memuat dasbor Nasional", error);
+      resetAllDataState();
+      loadError.value = "Data Nasional gagal dimuat. Coba pilih kembali wilayah atau komponen.";
+      return fallback;
+    } finally {
+      if (request === dashboardRequest) isLoadingCards.value = false;
     }
+  }
 
-    return {
-      staticPeriod: "quarterly",
-      staticMethod: "qtoq",
-    };
-  };
+  async function loadActiveStaticDataset() {
+    if (!activeStaticIndicator.value || isLoadingCards.value) return;
+    const request = ++staticRequest;
+    try {
+      const { datasets } = await fetchSeries(selectedProvince.value, "pdb", [staticComponent.value], staticMeasure.value);
+      if (request === staticRequest) activeStaticDataset.value = toChartDataset(datasets[0]);
+    } catch (error) {
+      if (request !== staticRequest) return;
+      console.error("Gagal memuat seri PDB", error);
+      activeStaticDataset.value = null;
+      loadError.value = "Seri PDB gagal dimuat.";
+    }
+  }
 
-  const resetAllDataState = () => {
-    activeStaticDatasetRef.value = null;
-    cards.value = [];
-    activeSource.value = "";
-    chartStore.selectedDataset = [];
-  };
+  watch(
+    () => chartStore.selectedDataset.map((dataset) => dataset.preview ? dataset.kode : "").filter(Boolean).join("|"),
+    async () => {
+      const selected = chartStore.selectedDataset.filter((dataset) => dataset.preview);
+      if (!selected.length) return;
+      const request = dashboardRequest;
+      try {
+        const { datasets } = await fetchSeries(selectedProvince.value, selected[0].source, selected.map((dataset) => dataset.kode));
+        if (request !== dashboardRequest) return;
+        const detailed = new Map(datasets.map((entry) => [String(entry.kode), toChartDataset(entry)]));
+        for (const dataset of [...cards.value, ...chartStore.selectedDataset]) {
+          if (detailed.has(dataset.kode)) Object.assign(dataset, detailed.get(dataset.kode));
+        }
+      } catch (error) {
+        if (request !== dashboardRequest) return;
+        console.error("Gagal memuat detail seri Nasional", error);
+        loadError.value = "Riwayat indikator gagal dimuat. Kartu masih menampilkan ringkasan.";
+      }
+    },
+  );
 
   return {
-    pdbIndicatorOptions,
-    activeSource,
-    activeStaticDatasetRef,
-    activeStaticDataset,
-    activeStaticIndicator,
-    activeMappedSource,
-    dynamicIndicatorUnitMap,
-    cards,
-    isLoadingCards,
-    filteredPdbIndicatorOptions,
-    globalComponentOptions,
-
-    loadPdbComponentOptions,
-    loadCardsFromMappedSource,
-    loadActiveStaticDataset,
-    reloadBySelectedComponent,
-    resetAllDataState,
-
-    // load province
-    loadProvinceOptions,
-    provinceOptions,
-
-    renderTracker,
+    activeMappedSource, activeStaticDataset, cards, dynamicIndicatorUnitMap,
+    filteredPdbIndicatorOptions, globalComponentOptions, isLoadingCards, loadError,
+    provinceOptions, loadActiveStaticDataset, reloadBySelectedComponent, resetAllDataState,
   };
 }

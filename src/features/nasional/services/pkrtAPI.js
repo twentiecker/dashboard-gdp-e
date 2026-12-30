@@ -335,7 +335,7 @@ const isQuarterSeries = (series) => {
  * - selain NaN             => mengikuti freq normal turunannya boleh
  * =========================================================
  */
-const buildAggregationAvailability = ({ freq = "", konversi = "" } = {}) => {
+export const buildAggregationAvailability = ({ freq = "", konversi = "" } = {}) => {
   const normalizedFreq = String(freq ?? "")
     .trim()
     .toUpperCase();
@@ -837,7 +837,7 @@ const generateAcronym = (text = "") => {
     .join("");
 };
 
-const toShortCode = (source, kode, deskripsi) => {
+export const toShortCode = (source, kode, deskripsi) => {
   const prefix =
     String(kode ?? "")
       .charAt(0)
@@ -1435,7 +1435,5 @@ export const fetchProvinceOptions = async () => {
     value: item.kode_wilayah,
   }));
 };
-
-const options = await fetchProvinceOptions();
 
 export default api;
