@@ -356,6 +356,22 @@ const pdbComponentSeries = usePdbComponentSeries({
   regionAxisCodes,
 });
 
+const indicatorSearch = ref("");
+const indicatorSearchInput = ref(null);
+const searchTerms = computed(() => normalizeTextKey(indicatorSearch.value).split(" ").filter(Boolean));
+const filteredCards = computed(() => {
+  if (!searchTerms.value.length) return cards.value;
+  return cards.value.filter((card) => {
+    const text = normalizeTextKey([card.indicatorName, card.apiCode, card.groupCode].join(" "));
+    return searchTerms.value.every((term) => text.includes(term));
+  });
+});
+
+function clearIndicatorSearch() {
+  indicatorSearch.value = "";
+  indicatorSearchInput.value?.focus();
+}
+
 const primaryDataset = computed(() => chartStore.selectedDataset?.[0] ?? null);
 
 const primaryMeasure = computed(() => {
@@ -3020,13 +3036,38 @@ const rightChartKey = computed(() => {
       />
     </div>
 
-    <div
+    <aside
       v-show="activeView !== 'table'"
-      class="h-full w-[340px] max-w-[380px] min-w-[280px] shrink-0 overflow-y-auto overflow-x-hidden"
+      class="flex h-full w-[340px] max-w-[380px] min-w-[280px] shrink-0 flex-col"
+      aria-label="Daftar indikator"
     >
-      <div class="flex flex-col gap-1">
+      <div class="flex shrink-0 gap-2 border-b border-gray-500/30 p-2" role="search" aria-label="Indikator Regional">
+        <input
+          ref="indicatorSearchInput"
+          v-model="indicatorSearch"
+          type="search"
+          class="standalone-filter-control min-w-0 flex-1"
+          aria-label="Cari indikator"
+          aria-controls="regional-indicator-cards"
+          placeholder="Cari indikator"
+          :disabled="isPageBusy || isLoadingCards"
+        />
+        <button
+          v-if="indicatorSearch"
+          type="button"
+          class="standalone-filter-control"
+          :disabled="isPageBusy || isLoadingCards"
+          @click="clearIndicatorSearch"
+        >Hapus pencarian</button>
+      </div>
+      <p
+        v-if="searchTerms.length && !filteredCards.length && !isPageBusy && !isLoadingCards && !regionalIndicatorLoadFailed"
+        class="p-3 text-sm"
+        role="status"
+      >Tidak ada indikator yang cocok.</p>
+      <div id="regional-indicator-cards" class="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden">
         <CardComponent
-          v-for="card in cards"
+          v-for="card in filteredCards"
           :key="card.id"
           :datasets="card"
           :is-gabung="isGabung"
@@ -3045,7 +3086,7 @@ const rightChartKey = computed(() => {
           :province-labels="provinceLabelMap"
         />
       </div>
-    </div>
+    </aside>
 
     <div class="flex-8 h-full overflow-hidden">
       <div class="h-full overflow-auto p-4">
