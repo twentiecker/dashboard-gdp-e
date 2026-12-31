@@ -14,6 +14,8 @@ export function usePdbComponentSeries({
 }) {
   const result = shallowRef(null);
   const retryCount = ref(0);
+  const historyContext = ref("");
+  const historyLoading = ref(false);
   const cache = new Map();
   const pending = new Map();
   const request = computed(() => {
@@ -34,11 +36,16 @@ export function usePdbComponentSeries({
     };
   });
   const requestKey = computed(() => JSON.stringify(request.value));
+  const filterContext = computed(() => {
+    if (!request.value) return "";
+    const { provinces, ...filters } = request.value;
+    return JSON.stringify(filters);
+  });
   const activeResult = computed(() =>
     result.value?.key === requestKey.value ? result.value : null,
   );
 
-  watch([requestKey, retryCount], async ([key], _, onCleanup) => {
+  watch([requestKey, retryCount, historyContext], async ([key], _, onCleanup) => {
     const selection = request.value;
     if (!selection) return;
 
@@ -48,7 +55,9 @@ export function usePdbComponentSeries({
     const regions = [...new Set((source === "pkrt"
       ? Object.values(provinceCodeMap.value)
       : provinces.map(([, region]) => region)).filter(Boolean))].sort();
-    const filterKey = JSON.stringify([source, filters]);
+    const snapshot = historyContext.value !== filterContext.value;
+    const filterKey = JSON.stringify([source, filters, snapshot]);
+    historyLoading.value = !snapshot;
     try {
       let entry = cache.get(filterKey);
       if (!entry || entry.expires <= Date.now()) {
@@ -62,7 +71,7 @@ export function usePdbComponentSeries({
         const batchKey = JSON.stringify([filterKey, missing]);
         if (!pending.has(batchKey)) {
           const request = retryRegionalRequest(() =>
-            fetchRegionalPdbBatch({ ...filters, source, regions: missing }),
+            fetchRegionalPdbBatch({ ...filters, source, regions: missing, snapshot }),
           ).finally(() => pending.delete(batchKey));
           pending.set(batchKey, request);
         }
@@ -73,9 +82,15 @@ export function usePdbComponentSeries({
         key,
         byProvince: new Map(provinces.map(([province, region]) => [province, entry.points.get(region)])),
         failed: false,
+        historyLoaded: !snapshot,
       };
     } catch {
-      if (!controller.signal.aborted) result.value = { key, byProvince: new Map(), failed: true };
+      if (!controller.signal.aborted) {
+        if (activeResult.value) result.value = { ...activeResult.value, failed: true };
+        else result.value = { key, byProvince: new Map(), failed: true };
+      }
+    } finally {
+      if (!controller.signal.aborted) historyLoading.value = false;
     }
   }, { immediate: true });
 
@@ -110,5 +125,10 @@ export function usePdbComponentSeries({
     retryCount.value++;
   };
 
-  return { periods, valueAtPeriod, statusForPeriod, failed, isReady, retry };
+  const historyLoaded = computed(() => !!activeResult.value?.historyLoaded);
+  const loadHistory = () => {
+    if (historyContext.value === filterContext.value) retryCount.value++;
+    else historyContext.value = filterContext.value;
+  };
+  return { periods, valueAtPeriod, statusForPeriod, failed, isReady, retry, historyLoaded, historyLoading, loadHistory };
 }

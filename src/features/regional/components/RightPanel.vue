@@ -212,7 +212,7 @@ const onStaticDisplayUnitChange = (event) => {
     </div>
 
     <!-- Filter Detail Periode (kanan) -->
-    <div v-if="periodLabels.length > (singlePeriod ? 0 : 1)" class="mb-2 flex flex-wrap items-center gap-2">
+    <div v-if="periodLabels.length > (singlePeriod ? 0 : 1) || $slots['period-actions']" class="mb-2 flex flex-wrap items-center gap-2">
       <label class="theme-text-muted text-[12px] shrink-0">Detail Periode:</label>
       <select
         class="theme-select rounded-md px-2 py-1 text-[12px]"
@@ -223,6 +223,7 @@ const onStaticDisplayUnitChange = (event) => {
         <option v-if="!singlePeriod" value="">Semua Periode</option>
         <option v-for="p in periodLabels" :key="p.value" :value="p.value">{{ p.label }}</option>
       </select>
+      <slot name="period-actions" />
     </div>
 
     <Chart

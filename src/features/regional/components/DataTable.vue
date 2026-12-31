@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted } from "vue";
 import {
   // getSeriesMeta,
   getDatasetDisplayName,
+  dedupePeriods,
 } from "../utils/chartHelpers";
 import { getProvinceScale } from "../services/pkrtAPI";
 
@@ -16,9 +17,11 @@ const props = defineProps({
   regionCodes: { type: Array, default: () => [] },
   regionLabels: { type: Object, default: () => ({}) },
   isAllRegions: { type: Boolean, default: true },
+  snapshot: { type: Boolean, default: false },
+  historyLoading: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(["update:static-component"]);
+const emit = defineEmits(["update:static-component", "load-history"]);
 
 // ═══════════════════════════════════════
 //  THEME SYSTEM — persisted via localStorage
@@ -444,6 +447,7 @@ const selectedIndicatorCard = computed(
     tableIndicators.value[0] ??
     null,
 );
+const snapshotActive = computed(() => props.snapshot && !selectedIndicatorCard.value?.historyLoaded);
 
 // Baris tabel = provinsi sesuai wilayah aktif.
 const tableRegionCodes = computed(() =>
@@ -468,7 +472,10 @@ const allPeriodsForType = computed(() => {
 
   const regionalData = card.regionalData ?? {};
 
-  Object.values(regionalData).forEach((entry) => {
+  const entries = snapshotActive.value
+    ? tableRegionCodes.value.map((province) => regionalData[province])
+    : Object.values(regionalData);
+  entries.forEach((entry) => {
     const periods = entry?.derivedPeriods?.[tablePeriod.value];
 
     if (Array.isArray(periods)) {
@@ -476,7 +483,7 @@ const allPeriodsForType = computed(() => {
     }
   });
 
-  return [...periodSet].sort();
+  return snapshotActive.value ? dedupePeriods([...periodSet]).slice(-1) : [...periodSet].sort();
 });
 
 const availableYears = computed(() => {
@@ -1001,6 +1008,13 @@ function downloadBlob(blob, filename) {
             {{ opt.label }}
           </option>
         </select>
+        <button
+          v-if="snapshotActive && selectedIndicatorCard"
+          type="button"
+          class="dt-fb-select"
+          :disabled="isPageBusy || historyLoading"
+          @click="emit('load-history', selectedIndicatorCard)"
+        >{{ historyLoading ? "Memuat histori…" : "Muat histori indikator" }}</button>
       </div>
 
       <div class="dt-fb-item">

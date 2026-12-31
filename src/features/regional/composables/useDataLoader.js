@@ -130,17 +130,17 @@ export function useDataLoader({
       satuan: dataset.valueUnitLabel,
       deskripsi: item.deskripsi,
       regionalData: buildRegionalDataForIndicator(item.kode),
+      historyLoaded: hasPkrtHistory(item.kode),
     };
   };
 
-  watch(
-    () => chartStore.selectedDataset.map((item) => item.id).join("|"),
-    async () => {
+  const historyLoading = ref(false);
+  async function loadIndicatorHistory(items = chartStore.selectedDataset) {
       const source = activeMappedSource.value;
       const isPkrt = source === "pkrt";
       if (!isPkrt && !hasRegionalAggregatedIndicators(source)) return;
       const regions = isPkrt ? getAllPkrtProvinceMap() : getRegionalProvinceMap();
-      const selected = chartStore.selectedDataset.filter(
+      const selected = items.filter(
         (item) => item.source === source && !(isPkrt
           ? hasPkrtHistory(item.apiCode)
           : hasRegionalHistory(source, regions, item.apiCode)),
@@ -148,6 +148,7 @@ export function useDataLoader({
       if (!selected.length) return;
       const requestId = cardsRequestId;
       const province = getProvinceKey();
+      historyLoading.value = true;
       try {
         const codes = selected.map((item) => item.apiCode);
         if (isPkrt) await ensurePkrtHistory(regions, codes);
@@ -169,7 +170,15 @@ export function useDataLoader({
         if (requestId !== cardsRequestId) return;
         regionalIndicatorLoadFailed.value = true;
         console.error("Gagal memuat histori indikator Regional", error);
+      } finally {
+        if (requestId === cardsRequestId) historyLoading.value = false;
       }
+  }
+
+  watch(
+    () => chartStore.selectedDataset.map((item) => item.id).join("|"),
+    () => {
+      if (chartStore.selectedDataset.length > 1) void loadIndicatorHistory();
     },
   );
 
@@ -278,6 +287,7 @@ export function useDataLoader({
     return dataset && {
       ...dataset,
       regionalData: buildRegionalDataForAggregatedIndicator(item.source, item.kode),
+      historyLoaded: hasRegionalHistory(item.source, getRegionalProvinceMap(), item.kode),
     };
   }
 
@@ -327,6 +337,7 @@ export function useDataLoader({
 
   const loadCardsFromMappedSource = async () => {
     const requestId = ++cardsRequestId;
+    historyLoading.value = false;
     const source = activeMappedSource.value;
     const province = getProvinceKey();
     const hasAggregatedIndicators = hasRegionalAggregatedIndicators(source);
@@ -381,16 +392,12 @@ export function useDataLoader({
       if (source === "pkrt" && indikator.length) {
         const primary = getPkrtPrimary();
         indikator.sort((left, right) => Number(right.kode === primary) - Number(left.kode === primary));
-        await ensurePkrtHistory(getAllPkrtProvinceMap(), [indikator[0].kode]);
-        if (requestId !== cardsRequestId) return;
       }
       // =========================================================
 
       if (hasAggregatedIndicators && indikator.length) {
         const primary = getRegionalPrimary(source);
         indikator.sort((left, right) => Number(right.kode === primary) - Number(left.kode === primary));
-        await ensureRegionalHistory(source, regionalProvinceMap, [indikator[0].kode]);
-        if (requestId !== cardsRequestId) return;
       }
 
       dynamicIndicatorUnitMap.value = indikator.reduce((acc, item) => {
@@ -551,6 +558,8 @@ export function useDataLoader({
 
     loadPdbComponentOptions,
     loadCardsFromMappedSource,
+    loadIndicatorHistory,
+    historyLoading,
     loadActiveStaticDataset,
     reloadBySelectedComponent,
     resetAllDataState,

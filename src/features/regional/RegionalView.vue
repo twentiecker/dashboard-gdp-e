@@ -327,6 +327,8 @@ const {
   globalComponentOptions,
   loadPdbComponentOptions,
   loadCardsFromMappedSource,
+  loadIndicatorHistory,
+  historyLoading,
   loadActiveStaticDataset,
   reloadBySelectedComponent,
   resetAllDataState,
@@ -373,6 +375,10 @@ function clearIndicatorSearch() {
 }
 
 const primaryDataset = computed(() => chartStore.selectedDataset?.[0] ?? null);
+const leftSnapshotActive = computed(() =>
+  isLivePdbComponent.value && chartStore.selectedDataset.length > 0 &&
+  chartStore.selectedDataset.some((dataset) => !dataset.historyLoaded),
+);
 
 const primaryMeasure = computed(() => {
   if (!primaryDataset.value) return "";
@@ -1021,7 +1027,8 @@ const leftPeriodLabels = computed(() => {
           : meta.periods.filter((_, index) => Number.isFinite(meta.data[index]));
       }),
     );
-    return dedupePeriods(periods).map((period) => ({
+    const sorted = dedupePeriods(periods);
+    return (leftSnapshotActive.value ? sorted.slice(-1) : sorted).map((period) => ({
       value: period,
       label: formatPeriodLabel(period),
     }));
@@ -1044,13 +1051,14 @@ const leftPeriodLabels = computed(() => {
       periods = p?.periods ?? ds.derivedPeriods?.[agg] ?? [];
     }
   }
-  return periods.map((p) => ({ value: p, label: formatPeriodLabel(p) }));
+  return (leftSnapshotActive.value ? periods.slice(-1) : periods).map((p) => ({ value: p, label: formatPeriodLabel(p) }));
 });
 
 // Period labels dari dataset komponen kanan
 const rightPeriodLabels = computed(() => {
   if (isLivePdbComponent.value) {
-    return pdbComponentSeries.periods.value.map((period) => ({
+    const periods = pdbComponentSeries.periods.value;
+    return (pdbComponentSeries.historyLoaded.value ? periods : periods.slice(-1)).map((period) => ({
       value: period,
       label: formatPeriodLabel(period),
     }));
@@ -3148,7 +3156,10 @@ const rightChartKey = computed(() => {
           :region-codes="regionAxisCodes"
           :region-labels="provinceLabelMap"
           :is-all-regions="isAllRegions"
+          :snapshot="isLivePdbComponent"
+          :history-loading="historyLoading"
           @update:static-component="staticComponent = $event"
+          @load-history="loadIndicatorHistory([$event])"
         />
 
         <template v-if="activeView === 'chart'">
@@ -3552,6 +3563,7 @@ const rightChartKey = computed(() => {
                 :value-label-plugin="valueLabelPlugin"
                 :period-labels="leftPeriodLabels"
                 :selected-period="leftSelectedPeriod"
+                :snapshot="leftSnapshotActive"
                 @primary-measure-change="onPrimaryMeasureChange"
                 @primary-aggregation-change="onPrimaryAggregationChange"
                 @primary-method-change="onPrimaryMethodChange"
@@ -3559,7 +3571,16 @@ const rightChartKey = computed(() => {
                 @update:dynamic-chart-type="dynamicChartType = $event"
                 @update:combine-bar-mode="combineBarMode = $event"
                 @update:selected-period="leftSelectedPeriod = $event"
-              />
+              >
+                <template #period-actions>
+                  <button v-if="leftSnapshotActive" type="button" class="theme-select rounded-md px-2 py-1 text-xs"
+                    :disabled="isPageBusy || historyLoading" @click="loadIndicatorHistory()"
+                  >{{ historyLoading ? "Memuat histori…" : "Muat histori indikator" }}</button>
+                  <button v-if="regionMerged && isLivePdbComponent && !pdbComponentSeries.historyLoaded.value" type="button" class="theme-select rounded-md px-2 py-1 text-xs"
+                    :disabled="isPageBusy || pdbComponentSeries.historyLoading.value" @click="pdbComponentSeries.loadHistory()"
+                  >Muat histori PDB</button>
+                </template>
+              </LeftPanel>
             </div>
 
             <Transition name="merge-right-panel">
@@ -3609,7 +3630,13 @@ const rightChartKey = computed(() => {
                   @update:static-chart-type="staticChartType = $event"
                   @update:static-display-unit="onStaticDisplayUnitChange"
                   @update:selected-period="rightSelectedPeriod = $event"
-                />
+                >
+                  <template v-if="isLivePdbComponent && !pdbComponentSeries.historyLoaded.value" #period-actions>
+                    <button type="button" class="theme-select rounded-md px-2 py-1 text-xs"
+                      :disabled="isPageBusy || pdbComponentSeries.historyLoading.value" @click="pdbComponentSeries.loadHistory()"
+                    >{{ pdbComponentSeries.historyLoading.value ? "Memuat histori…" : "Muat histori PDB" }}</button>
+                  </template>
+                </RightPanel>
               </div>
             </Transition>
           </div>

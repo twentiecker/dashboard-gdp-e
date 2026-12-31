@@ -70,8 +70,9 @@ export async function fetchPdbComponentSeries({
   return points;
 }
 
-export async function fetchRegionalPdbBatch({ source, regions, kode, measure, aggregation, method, signal }) {
+export async function fetchRegionalPdbBatch({ source, regions, kode, measure, aggregation, method, snapshot, signal }) {
   const params = new URLSearchParams({ kode, measure, aggregation });
+  if (snapshot) params.set("snapshot", "true");
   if (method) params.set("method", method);
   [...new Set(regions)].sort().forEach((region) => params.append("wilayah", region));
   const { data } = await api.get(`/api/v1/regional/${source}/pdb?${params}`, { signal, timeout: 15000 });

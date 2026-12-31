@@ -21,6 +21,7 @@ export const getRegionalPrimary = (source) => regionalPrimary[source];
 
 function regionalBatch(source, endpoint, regions, codes = []) {
   const params = pkrtRequestParams(regions);
+  if (endpoint === "overview") params.set("snapshot", "true");
   codes.forEach((code) => params.append("kode", code));
   const url = `/api/v1/regional/${source}/${endpoint}?${params}`;
   if (!pendingRegionalRequests.has(url)) {
@@ -44,7 +45,7 @@ export async function ensureRegionalOverview(source, regions) {
     aggregatedRegionalData[source][province] = entries;
     coverage.set(province, {
       expires: Date.now() + 120_000,
-      details: new Set(data.primary ? [data.primary] : []),
+      details: new Set(),
     });
   }
 }
@@ -85,6 +86,7 @@ export async function ensurePkrtOverview(provinceCodeMap) {
   if (!key || (key === pkrtOverviewKey && Date.now() < pkrtOverviewExpires)) return;
   const requestKey = `pkrt-overview:${key}`;
   if (!pendingRegionalRequests.has(requestKey)) {
+    params.set("snapshot", "true");
     const request = retryRegionalRequest(() =>
       api.get(`/api/v1/regional/pkrt/overview?${params}`, { timeout: 15000 }),
     ).then(({ data }) => {
@@ -97,7 +99,6 @@ export async function ensurePkrtOverview(provinceCodeMap) {
       pkrtOverviewExpires = Date.now() + 120_000;
       pkrtPrimary = data.primary;
       detailedPkrtCodes.clear();
-      if (pkrtPrimary) detailedPkrtCodes.add(pkrtPrimary);
     }).finally(() => pendingRegionalRequests.delete(requestKey));
     pendingRegionalRequests.set(requestKey, request);
   }
